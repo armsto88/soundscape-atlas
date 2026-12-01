@@ -64,6 +64,7 @@ SENSITIVE_SPECIES_CSV = Path(__file__).resolve().parent / "sensitive_species.csv
 # Species BirdNET named in a country where they do not live, so misidentifications:
 # left out there like detections rejected by ear.
 OUT_OF_RANGE_CSV = Path(__file__).resolve().parent / "out_of_range_species.csv"
+SPECIES_THRESHOLDS_NAME = "species_thresholds.csv"  # in the metadata folder (review_birdnet.py apply)
 # IDs become file names, so they must not contain path separators or "..".
 SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 
@@ -301,6 +302,18 @@ def load_sensitive_species(path: Path) -> Tuple[Dict[str, Dict[str, float]], Dic
     return by_scientific, by_common
 
 
+def counting_species(path: Path) -> set:
+    """Name keys (scientific and common) of the species species_thresholds.csv marks
+    as counting; empty when there is no such file yet."""
+    if not path.is_file():
+        return set()
+    keys = set()
+    for row in read_csv(path):
+        if (row.get("status") or "").strip() == "counting":
+            keys |= {name_key(row.get("scientific_name", "")), name_key(row.get("common_name", ""))} - {""}
+    return keys
+
+
 def load_out_of_range(path: Path) -> Dict[str, set]:
     """{name key: country codes}: each species in out_of_range_species.csv, by
     scientific and by common name, with the countries (AU) or states (AU-NSW)
@@ -506,9 +519,14 @@ def build_outputs(metadata_dir: Path, segments: List[dict], sensitive_path: Path
     # What remains of a listed species is at places published coarsely enough; the
     # search still names only their area.
     sensitive_by_scientific, sensitive_by_common = sensitive_lists
+    # Species with their own cut-off from the checks (review_birdnet.py apply) count in
+    # the session summaries; the others are listed there as not counted yet.
+    counting = counting_species(metadata_dir / SPECIES_THRESHOLDS_NAME)
     species_list = []
     for name in species_names:
         info = dict(species_info[name])
+        if name_key(info["scientific"]) in counting or name_key(name) in counting:
+            info["counting"] = True
         where = set(sensitive_by_scientific.get(name_key(info["scientific"]), {})) | set(sensitive_by_common.get(name_key(name), {}))
         if where:
             info["area_only_in"] = sorted(where)

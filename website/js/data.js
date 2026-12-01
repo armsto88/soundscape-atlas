@@ -60,6 +60,7 @@ export function buildModel(raw, art = {}) {
       frog,
       key: slug(scientific) || slug(info.name),
       image: plateFor(scientific, frog, birdArt, frogArt),
+      counting: Boolean(info.counting), // has its own cut-off from the checks: counts in session summaries
       areaOnlyIn: new Set(info.area_only_in || []),
       places: new Map(), // site -> its calls there (see placeHeard)
     };

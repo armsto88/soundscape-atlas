@@ -1188,3 +1188,54 @@ button.sc-end.start::after { content: ""; position: absolute; inset: -0.7rem -0.
 .check-key.differ { background: var(--ochre-2); }
 .check-keys { margin-top: 1.4rem; font-size: 0.8rem; }
 @media (hover: none) { .check-keys { display: none; } }
+
+/* ---- session summary (js/summary.js) ------------------------------------- */
+.summary-block { margin: 1rem 0 0.4rem; border-top: 1px solid var(--rule); padding-top: 0.3rem; }
+.summary-block > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.8rem; min-height: 44px; padding: 0.55rem 0; cursor: pointer; list-style: none; }
+.summary-block > summary::-webkit-details-marker { display: none; }
+.summary-block > summary::before { content: "▸"; color: var(--ink-3); margin-right: -0.4rem; }
+.summary-block[open] > summary::before { content: "▾"; }
+.sum-title { font-family: var(--font-serif); font-size: 1.12rem; font-weight: 500; }
+.summary-block h4 { font-family: var(--font-serif); font-weight: 500; font-size: 1.02rem; margin: 1.3rem 0 0.45rem; }
+.summary-block p { max-width: 64ch; }
+.sum-bar { position: relative; height: 8px; border-radius: 4px; background: var(--paper-3); margin: 0.5rem 0 0.6rem; max-width: 30rem; }
+.sum-fill { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--green); }
+.sum-mark { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--ink); }
+.sum-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; max-width: 34rem; margin-top: 0.9rem; }
+.sum-tile { display: grid; align-content: start; padding: 0.55rem 0.7rem 0.65rem; border-radius: 8px; background: var(--paper-2); }
+.sum-tile b { font-family: var(--font-serif); font-weight: 500; font-size: 1.6rem; line-height: 1.1; }
+.sum-tile span { font-size: 0.85rem; font-weight: 600; }
+.sum-tile small { font-size: 0.78rem; color: var(--ink-3); }
+.sum-chart { margin: 0; max-width: 40rem; }
+.sum-plot { position: relative; height: 72px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper-0); overflow: hidden; }
+.sum-chart:has(.sum-strip) .sum-plot { border-radius: 6px 6px 0 0; }
+.sum-sky, .sum-bars { position: absolute; inset: 0; }
+.sum-night { position: absolute; top: 0; bottom: 0; background: var(--slate); opacity: 0.55; }
+.sum-bars span { position: absolute; bottom: 0; background: var(--ink-2); }
+.sum-strip { position: relative; height: 12px; border: 1px solid var(--rule); border-top: 0; border-radius: 0 0 6px 6px; background: var(--paper-0); overflow: hidden; }
+.sum-strip span { position: absolute; top: 0; bottom: 0; background: var(--ink-3); }
+.sum-chart figcaption { margin-top: 0.35rem; font-size: 0.8rem; }
+.sum-order { list-style: none; margin: 0; padding: 0; max-width: 30rem; }
+.sum-order li { display: flex; align-items: center; gap: 0.6rem; min-height: 40px; border-bottom: 1px solid var(--rule); }
+.sum-time { flex: none; width: 3rem; font-variant-numeric: tabular-nums; font-size: 0.9rem; color: var(--ink-2); }
+.sum-who { flex: 1; min-width: 0; font-weight: 500; }
+.sum-rel { font-size: 0.8rem; color: var(--ink-3); white-space: nowrap; }
+.sum-play { flex: none; display: grid; place-items: center; width: 44px; height: 40px; border: 0; background: none; color: var(--green); cursor: pointer; }
+.sum-play svg { width: 10px; height: 12px; fill: currentColor; }
+.sum-order li.sum-sunrise { padding-left: 0.4rem; background: var(--dusk); }
+.sum-sunrise .sum-who { font-weight: 400; font-style: italic; color: var(--ink-2); }
+.sum-most { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; max-width: 30rem; }
+.sum-most li { display: flex; align-items: center; gap: 0.7rem; }
+.sum-most-name { flex: 1; min-width: 0; display: grid; gap: 0.25rem; font-weight: 500; }
+.sum-most-bar { position: relative; height: 6px; border-radius: 3px; background: var(--paper-3); overflow: hidden; }
+.sum-most-bar span { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--ink-2); }
+.sum-most-pct { width: 2.6rem; text-align: right; font-variant-numeric: tabular-nums; }
+.sum-waiting { max-width: 34rem; margin-top: 1.3rem; padding: 0.8rem 1rem 1rem; border-radius: 10px; background: var(--paper-2); }
+.sum-waiting h4 { margin-top: 0; }
+.sum-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.sum-chips span { padding: 0.15rem 0.6rem; border: 1px solid var(--rule); border-radius: 999px; background: var(--paper); font-size: 0.82rem; }
+.sum-helps { list-style: none; margin: 0 0 0.8rem; padding: 0; display: grid; gap: 0.5rem; max-width: 30rem; }
+.sum-helps li { display: flex; align-items: center; gap: 0.7rem; }
+.sum-help-name { flex: 1; min-width: 0; display: grid; }
+.sum-help-name small { font-size: 0.8rem; }
+@media (max-width: 860px) { .sum-tile b { font-size: 1.35rem; } }

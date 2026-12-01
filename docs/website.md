@@ -302,6 +302,30 @@ answers, weighed against Tom's answer key, become checks that
 - **Before the page goes public**: a rate-limiting rule on `POST
   /api/checks/vote` in the Cloudflare dashboard.
 
+### Session summary
+
+Under each session's notes (`js/summary.js`). It counts only species with
+their own cut-off from the checks: `review_birdnet.py apply` marks them
+`counting` in `<metadata>/species_thresholds.csv`, and `build_web_metadata.py`
+copies that into `data.json` (`"counting": true` on the species). For the
+tally, a species with a call checked by ear counts too.
+
+- **When it shows**: once counting species cover 80% of the session's calling
+  time (`COVERAGE`): species × five-minute spans, from each hour's bins, so a
+  frog calling all night counts for its time, not its thousands of calls.
+  Until then it is one closed line, "not ready yet · N% of the calling
+  checked", which opens to the three species whose checks would help most
+  (each with a Check link).
+- **What it shows**: the coverage; species (birds, frogs), sunrise and how long
+  before it the first checked bird sang, the busiest five minutes; checked bird
+  species per five minutes through the session, with checked frogs below; the
+  dawn chorus (each checked bird's first call from 90 minutes before sunrise
+  to 45 after, ▶ plays it; birds that also called in the six hours before are
+  named apart); calling most of the time (share of five-minute spans); and the
+  species not counted yet, with Help check.
+- The dawn chorus loads the detection files of the hours around sunrise when
+  the summary comes into view.
+
 ## Analytics
 
 `js/analytics.js` sends production visits to the existing `tomarmstrong`

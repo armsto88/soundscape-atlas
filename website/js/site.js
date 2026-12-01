@@ -12,6 +12,7 @@
 
 import { el, plural, humanize, fmtSpan, fmtDuration, fmtClock, fmtDay, fmtInt, hideTip, info, isPhone } from "./util.js";
 import { createSessionChart, sessionSummary } from "./sessionchart.js";
+import { renderSessionSummary } from "./summary.js";
 import { createDetail } from "./detail.js";
 import { renderSpecies } from "./species.js";
 import { findSpecies, quickListen } from "./data.js";
@@ -221,6 +222,7 @@ export function render(main, model, params, ctx) {
       lensText, // the species picked, in this session
       slot, // the hour in detail, right under its chart
       renderNotes(session, { onPlay: (seg, at) => select(seg, { play: true, at }) }),
+      renderSessionSummary(session, { onPlay: (seg, at) => select(seg, { play: true, at }) }),
       comments.el);
     sessionsEl.append(article);
     blocks.set(session, { chart, slot, article, lensText, comments });
