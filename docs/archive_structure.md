@@ -141,7 +141,11 @@ uses the same pattern for the recording's start.
      `--species-thresholds <metadata>/species_thresholds.csv` to use them.
    - **Hour check**: each species' best detection in each published hour
      (or `--hours`). `apply` sets `review_status` to confirmed or rejected
-     for that species in that hour.
+     for that species in that hour. `--no-hours` leaves it out.
+   - `--published-only` samples only the published audio (inside each
+     session's public window) and leaves out species on
+     `scripts/sensitive_species.csv` or `scripts/out_of_range_species.csv`:
+     use it for clips listeners may be given later, such as an answer key.
 
    ```
    python3 scripts/review_birdnet.py serve --archive-root <archive-root> --top 20

@@ -34,6 +34,11 @@ Examples:
   python3 scripts/review_birdnet.py serve --archive-root /media/USER/archive/soundscape_atlas \\
       --only AU_NSW_BOOMERANG_FALLS --top 10
   python3 scripts/review_birdnet.py apply --dry-run
+
+An answer key (clips listeners may later be given too): only published audio,
+no sensitive or out-of-range species, no hour check:
+  python3 scripts/review_birdnet.py serve --archive-root /media/USER/archive/soundscape_atlas \\
+      --published-only --no-hours --top 30 --per-species 4
 """
 
 from __future__ import annotations
@@ -100,7 +105,32 @@ def make_item(kind: str, det: dict, segments: Dict[str, dict], sites: Dict[str, 
     }
 
 
-def sample_items(results: List[Path], segments, sites, only, top, species_filter, per_species, min_conf, seed):
+def public_parts(metadata_dir: Path, segments: Dict[str, dict]) -> Dict[str, Tuple[float, float]]:
+    """Published segments: segment_id -> (from, to), the seconds of it that are in the public audio."""
+    from build_web_metadata import cut_to_window, public_window  # the website's own rule for the window
+    _, session_rows = read_csv(metadata_dir / "sessions.csv")
+    sessions = {row["session_id"]: row for row in session_rows}
+    parts = {}
+    for segment_id, seg in segments.items():
+        if seg.get("published", "").strip().lower() != "true":
+            continue
+        cut, offset, length = cut_to_window(seg, public_window(sessions.get(seg["session_id"], {})))
+        if cut is not None:
+            parts[segment_id] = (offset, offset + length) if length else (0.0, math.inf)
+    return parts
+
+
+def names_in(csv_path: Path) -> set:
+    """Scientific and common names (lower case) listed in one of the scripts' species CSVs."""
+    if not csv_path.exists():
+        return set()
+    _, rows = read_csv(csv_path)
+    return {row.get(col, "").strip().lower() for row in rows for col in ("scientific_name", "common_name")} - {""}
+
+
+def sample_items(results: List[Path], segments, sites, only, top, species_filter, per_species, min_conf, seed,
+                 allowed: Optional[Dict[str, Tuple[float, float]]] = None, skip_names: frozenset = frozenset()):
+    """allowed: only detections inside these parts of segments (public_parts); skip_names: species to leave out."""
     by_species: Dict[str, List[dict]] = defaultdict(list)
     for path in find_result_files(results):
         detections, problem = parse_results(path)
@@ -112,6 +142,12 @@ def sample_items(results: List[Path], segments, sites, only, top, species_filter
             if (name in NON_BIRD_CLASSES or name in NO_DETECTION_CLASSES or seg is None
                     or d.confidence < min_conf or (only and only not in (seg["site_id"], seg["session_id"]))):
                 continue
+            if name in skip_names or d.scientific.strip().lower() in skip_names:
+                continue
+            if allowed is not None:
+                part = allowed.get(d.segment_id)
+                if part is None or d.start < part[0] or d.end > part[1]:
+                    continue
             by_species[species_key(d.common, d.scientific)].append({
                 "segment_id": d.segment_id, "common": d.common, "scientific": d.scientific,
                 "start": d.start, "end": d.end, "confidence": d.confidence, "group": d.group})
@@ -327,9 +363,18 @@ def cmd_serve(args) -> int:
     segments = {row["segment_id"]: row for row in seg_rows}
     sites = {row["site_id"]: row for row in site_rows}
     results = [Path(p).expanduser() for p in args.results] or [args.archive_root / "birdnet"]
+    allowed, skip = None, frozenset()
+    if args.published_only:
+        # clips listeners may hear later too: published audio only, nothing a sensitive list
+        # covers, nothing known to be out of range
+        allowed = public_parts(metadata_dir, segments)
+        here = Path(__file__).resolve().parent
+        skip = frozenset(names_in(here / "sensitive_species.csv") | names_in(here / "out_of_range_species.csv"))
+        print(f"Published only: {len(allowed)} published hours; {len(skip)} sensitive or out-of-range names left out.")
     items = sample_items(results, segments, sites, args.only, args.top, args.species, args.per_species,
-                         args.min_conf, args.seed)
-    items += hour_items(metadata_dir, segments, sites, args.only, args.hours)
+                         args.min_conf, args.seed, allowed, skip)
+    if not args.no_hours:
+        items += hour_items(metadata_dir, segments, sites, args.only, args.hours)
     if not items:
         print("Nothing to review: no BirdNET results or hours match.", file=sys.stderr)
         return 2
@@ -677,6 +722,10 @@ def main() -> int:
     serve.add_argument("--per-species", type=int, default=30, help="sample clips per species (default 30)")
     serve.add_argument("--min-conf", type=float, default=0.25, help="lowest score to sample (default 0.25)")
     serve.add_argument("--hours", nargs="+", default=[], help="segment IDs for the hour check (default: published)")
+    serve.add_argument("--no-hours", action="store_true", help="species sample only, no hour check")
+    serve.add_argument("--published-only", action="store_true",
+                       help="sample only the published audio, leaving out sensitive and out-of-range species "
+                            "(for clips listeners may check later, e.g. an answer key)")
     serve.add_argument("--seed", default="soundscape-atlas", help="random seed for the sample")
     serve.add_argument("--port", type=int, default=8765)
 
