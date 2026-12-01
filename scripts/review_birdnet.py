@@ -22,7 +22,13 @@ Marks are saved as you click, in <metadata>/birdnet_reviews.csv.
   apply   set review_status in birdnet_detections.csv (confirmed / rejected)
           and write species_thresholds.csv to the metadata folder; then
           re-import with import_birdnet.py --species-thresholds to use them.
-          A threshold of 1.00 hides the species.
+          A species gets its own threshold (status "counting") only once it
+          has 30 checks from 2 places (--min-reviews, --min-places) and the
+          checks clearly support one; until then, or when the checks are
+          unclear or show BirdNET is often wrong, it keeps the usual import
+          cut-off (give the same --min-confidence / --group-min-confidence as
+          at import). Nothing is hidden automatically: a threshold of 1.00,
+          written by hand, hides a species.
 
 Examples:
   python3 scripts/review_birdnet.py serve --archive-root /media/USER/archive/soundscape_atlas \\
@@ -56,8 +62,8 @@ REVIEWS = "birdnet_reviews.csv"
 THRESHOLDS = "species_thresholds.csv"
 REVIEW_FIELDS = ["item_id", "kind", "segment_id", "scientific_name", "common_name", "taxon_group",
                  "start_sec", "end_sec", "confidence", "verdict", "reviewed_at"]
-THRESHOLD_FIELDS = ["scientific_name", "common_name", "threshold", "target_precision", "method",
-                    "n_reviewed", "n_right", "updated"]
+THRESHOLD_FIELDS = ["scientific_name", "common_name", "taxon_group", "threshold", "status", "target_precision",
+                    "method", "n_reviewed", "n_right", "n_places", "updated"]
 VERDICTS = ("right", "wrong", "unsure")
 STATUS = {"right": "confirmed", "wrong": "rejected"}
 BANDS = [(0.25, 0.5), (0.5, 0.75), (0.75, 0.9), (0.9, 1.01)]
@@ -115,15 +121,27 @@ def sample_items(results: List[Path], segments, sites, only, top, species_filter
         order = [k for k in order if k in wanted or by_species[k][0]["common"].strip().lower() in wanted]
     if top:
         order = order[:top]
-    per_band = max(1, per_species // len(BANDS))
+    per_band = max(1, math.ceil(per_species / len(BANDS)))
     items = []
     for key in order:
         rng = random.Random(f"{seed}:{key}")  # the same sample every time for the same results
         picked = []
         for lo, hi in BANDS:
-            inband = sorted((d for d in by_species[key] if lo <= d["confidence"] < hi),
-                            key=lambda d: (d["segment_id"], d["start"]))
-            picked += rng.sample(inband, min(per_band, len(inband)))
+            # spread over the places: a few from each in turn, so thresholds rest on more than one place
+            by_place: Dict[str, List[dict]] = defaultdict(list)
+            for d in sorted((d for d in by_species[key] if lo <= d["confidence"] < hi),
+                            key=lambda d: (d["segment_id"], d["start"])):
+                by_place[segments[d["segment_id"]]["site_id"]].append(d)
+            place_order = sorted(by_place)
+            rng.shuffle(place_order)
+            for place in place_order:
+                rng.shuffle(by_place[place])
+            band: List[dict] = []
+            while len(band) < per_band and any(by_place.values()):
+                for place in place_order:
+                    if by_place[place] and len(band) < per_band:
+                        band.append(by_place[place].pop())
+            picked += band
         rng.shuffle(picked)
         items += [make_item("sample", d, segments, sites) for d in picked]
     return items
@@ -361,20 +379,56 @@ def logit(p: float) -> float:
     return math.log(p / (1 - p))
 
 
-def species_threshold(obs: List[Tuple[float, bool]], target: float, min_reviews: int) -> Tuple[Optional[float], str]:
+MIN_SUPPORT = 5     # checks at or above a fitted cut-off needed to trust it
+MIN_AT_USUAL = 10   # checks at or above the usual cut-off needed to judge it
+
+# Statuses in species_thresholds.csv. Only "counting" sets a threshold, and only those
+# species count in session summaries; the others keep the usual import cut-off.
+COUNTING, TOO_FEW, UNCLEAR, NOT_RELIABLE = "counting", "too_few_checks", "unclear", "not_reliable"
+
+
+def site_of(segment_id: str) -> str:
+    """Segment IDs are <site_id>_<YYYYMMDD>_<HHMM>."""
+    return segment_id.rsplit("_", 2)[0]
+
+
+def right_at_or_above(obs: List[Tuple[float, bool]], cut: float) -> Tuple[int, int]:
+    """(checks, right checks) with a score at or above cut."""
+    above = [right for conf, right in obs if conf >= cut]
+    return len(above), sum(above)
+
+
+def species_threshold(obs: List[Tuple[float, bool]], target: float, min_reviews: int, places: int,
+                      min_places: int, usual: float) -> Tuple[Optional[float], str, str]:
+    """(threshold, status, why) for one species from its right/wrong sample checks.
+
+    A threshold is set only when the checks clearly support one: all of them right, a
+    logistic fit whose cut-off the checks above it agree with (Wood & Kahl 2024), or
+    the usual cut-off right `target` of the time. Anything unclear keeps the usual
+    cut-off (threshold None). Nothing is hidden from here; write 1.00 by hand for that.
+    """
     n, n_right = len(obs), sum(1 for _, right in obs if right)
-    lowest = min(conf for conf, _ in obs)
-    if n < min_reviews:
-        return None, f"too few checks (need {min_reviews})"
+    if n < min_reviews or places < min_places:
+        need = ([f"{n} of {min_reviews} checks"] if n < min_reviews else []) + \
+               ([f"{places} of {min_places} places"] if places < min_places else [])
+        return None, TOO_FEW, ", ".join(need)
+    scores = [conf for conf, _ in obs]
     if n_right == n:
-        return lowest, "all right"
-    if n_right == 0:
-        return 1.0, "all wrong (hidden)"
-    a, b = fit_logistic([logit(c) for c, _ in obs], [int(r) for _, r in obs])
-    if b <= 0:
-        return (lowest, "no trend, precise enough") if n_right / n >= target else (1.0, "no trend (hidden)")
-    score = 1 / (1 + math.exp(-((logit(target) - a) / b)))
-    return min(1.0, max(lowest, score)), "logistic"
+        return min(scores), COUNTING, "all checks right"
+    if n_right:
+        a, b = fit_logistic([logit(c) for c in scores], [int(r) for _, r in obs])
+        if b > 0:
+            z = max(-30.0, min(30.0, (logit(target) - a) / b))
+            cut = math.ceil(max(min(scores), 1 / (1 + math.exp(-z))) * 100) / 100
+            m, k = right_at_or_above(obs, cut)
+            if cut <= max(scores) and m >= MIN_SUPPORT and k / m >= target:
+                return cut, COUNTING, f"logistic; {k} of {m} checks right at or above it"
+    m, k = right_at_or_above(obs, usual)
+    if m < MIN_AT_USUAL:
+        return None, UNCLEAR, f"only {m} checks at or above the usual cut-off {usual:.2f} (need {MIN_AT_USUAL})"
+    if k / m >= target:
+        return usual, COUNTING, f"usual cut-off: {k} of {m} checks right at or above {usual:.2f}"
+    return None, NOT_RELIABLE, f"{k} of {m} checks right at or above the usual cut-off {usual:.2f}"
 
 
 def cmd_apply(args) -> int:
@@ -406,31 +460,50 @@ def cmd_apply(args) -> int:
             changes[STATUS[verdict]] += 1
 
     # 2. species thresholds from the sample checks.
+    usual_by_group: Dict[str, float] = {}
+    for spec in args.group_min_confidence:
+        group, _, value = spec.partition("=")
+        try:
+            usual_by_group[group.strip().lower()] = float(value)
+        except ValueError:
+            print(f"--group-min-confidence expects GROUP=VALUE, e.g. Amphibia=0.5 (got {spec!r})", file=sys.stderr)
+            return 2
     obs: Dict[str, List[Tuple[float, bool]]] = defaultdict(list)
-    names: Dict[str, Tuple[str, str]] = {}
+    places: Dict[str, set] = defaultdict(set)
+    names: Dict[str, Tuple[str, str, str]] = {}
     for r in reviews:
         if r["kind"] == "sample" and r["verdict"] in STATUS:
             key = species_key(r["common_name"], r["scientific_name"])
             obs[key].append((float(r["confidence"]), r["verdict"] == "right"))
-            names[key] = (r["scientific_name"], r["common_name"])
+            places[key].add(site_of(r["segment_id"]))
+            names[key] = (r["scientific_name"], r["common_name"], r.get("taxon_group", ""))
     today = datetime.now().date().isoformat()
     threshold_rows = []
-    print(f"Species thresholds (BirdNET right {args.target:.0%} of the time):")
+    print(f"Species thresholds (BirdNET right {args.target:.0%} of the time; "
+          f"{args.min_reviews} checks from {args.min_places} places needed):")
     for key in sorted(obs, key=lambda k: names[k][1]):
-        threshold, method = species_threshold(obs[key], args.target, args.min_reviews)
+        scientific, common, group = names[key]
+        usual = usual_by_group.get(group.strip().lower(), args.min_confidence)
+        threshold, status, why = species_threshold(obs[key], args.target, args.min_reviews, len(places[key]),
+                                                   args.min_places, usual)
         n_right = sum(1 for _, right in obs[key] if right)
         shown = f"{threshold:.2f}" if threshold is not None else "-"
-        print(f"  {names[key][1][:30]:30s} {n_right:3d}/{len(obs[key]):<3d} right  threshold {shown:>4s}  ({method})")
+        print(f"  {common[:30]:30s} {n_right:3d}/{len(obs[key]):<3d} right  {len(places[key])} place(s)  "
+              f"{shown:>4s}  {status} ({why})")
         threshold_rows.append({
-            "scientific_name": names[key][0], "common_name": names[key][1],
-            "threshold": "" if threshold is None else f"{threshold:.2f}", "target_precision": f"{args.target:.2f}",
-            "method": method, "n_reviewed": str(len(obs[key])), "n_right": str(n_right), "updated": today})
+            "scientific_name": scientific, "common_name": common, "taxon_group": group,
+            "threshold": "" if threshold is None else f"{threshold:.2f}", "status": status,
+            "target_precision": f"{args.target:.2f}", "method": why, "n_reviewed": str(len(obs[key])),
+            "n_right": str(n_right), "n_places": str(len(places[key])), "updated": today})
     if not threshold_rows:
         print("  none yet (no species-sample checks)")
 
+    statuses = Counter(r["status"] for r in threshold_rows)
     mode = "DRY RUN - nothing written" if args.dry_run else "Written"
     print(f"\n{mode}: review_status {dict(changes) or 'unchanged'} in {det_path.name}; "
-          f"{sum(1 for r in threshold_rows if r['threshold'])} species threshold(s) in {THRESHOLDS}")
+          f"{statuses[COUNTING]} species counting, {len(threshold_rows) - statuses[COUNTING]} keep the usual "
+          f"cut-off ({', '.join(f'{v} {k}' for k, v in sorted(statuses.items()) if k != COUNTING) or 'none'}) "
+          f"in {THRESHOLDS}")
     if not args.dry_run:
         if changes:
             write_csv_atomic(det_path, header, rows)
@@ -601,7 +674,7 @@ def main() -> int:
     serve.add_argument("--only", help="one site_id or session_id")
     serve.add_argument("--top", type=int, default=0, help="only the N species with the most detections")
     serve.add_argument("--species", action="append", default=[], help="only this species (scientific or common name)")
-    serve.add_argument("--per-species", type=int, default=20, help="sample clips per species (default 20)")
+    serve.add_argument("--per-species", type=int, default=30, help="sample clips per species (default 30)")
     serve.add_argument("--min-conf", type=float, default=0.25, help="lowest score to sample (default 0.25)")
     serve.add_argument("--hours", nargs="+", default=[], help="segment IDs for the hour check (default: published)")
     serve.add_argument("--seed", default="soundscape-atlas", help="random seed for the sample")
@@ -610,7 +683,12 @@ def main() -> int:
     apply = sub.add_parser("apply", help="write review_status and species thresholds")
     apply.add_argument("--metadata-dir", default=default_metadata_dir())
     apply.add_argument("--target", type=float, default=0.9, help="share of detections that must be right (default 0.9)")
-    apply.add_argument("--min-reviews", type=int, default=10, help="right/wrong checks needed per species (default 10)")
+    apply.add_argument("--min-reviews", type=int, default=30, help="right/wrong checks needed per species (default 30)")
+    apply.add_argument("--min-places", type=int, default=2, help="places those checks must come from (default 2)")
+    apply.add_argument("--min-confidence", type=float, default=0.75,
+                       help="the usual cut-off, as given to import_birdnet.py (default 0.75)")
+    apply.add_argument("--group-min-confidence", action="append", default=[], metavar="GROUP=VALUE",
+                       help="the usual cut-off for one taxon group, as at import, e.g. Amphibia=0.5; repeatable")
     apply.add_argument("--dry-run", action="store_true")
 
     args = parser.parse_args()

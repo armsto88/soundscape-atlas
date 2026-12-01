@@ -121,19 +121,31 @@ uses the same pattern for the recording's start.
 3. Check the detections by ear with `scripts/review_birdnet.py serve` (a page
    on http://127.0.0.1:8765, this computer only; marks are saved in
    `birdnet_reviews.csv` in the metadata folder):
-   - **Species sample**: about 20 random detections per species, spread over
-     the score range and with the scores hidden. `review_birdnet.py apply`
-     then sets each species' threshold where BirdNET is right 90% of the time
-     (`--target`), in `species_thresholds.csv`; re-import with
+   - **Species sample**: about 30 random detections per species, spread over
+     the score range and over the places, with the scores hidden.
+     `review_birdnet.py apply` then writes `species_thresholds.csv`, with a
+     `status` per species:
+     - `counting`: a threshold where BirdNET is right 90% of the time
+       (`--target`). Set only with 30 checks from 2 places (`--min-reviews`,
+       `--min-places`) and when the checks clearly support it: all of them
+       right, a logistic fit (Wood & Kahl 2024) that the checks above it agree
+       with, or the usual cut-off right 90% of the time.
+     - `too_few_checks`, `unclear` (too few checks at high scores) or
+       `not_reliable` (right less than 90% of the time even above the usual
+       cut-off): no threshold, so the species keeps the usual cut-off.
+
+     Only `counting` species are meant to count in session summaries. Nothing
+     is hidden automatically; a threshold of 1.00 written by hand hides a
+     species. Give `apply` the same `--min-confidence` and
+     `--group-min-confidence` as the import. Re-import with
      `--species-thresholds <metadata>/species_thresholds.csv` to use them.
-     More checks per species give a steadier threshold.
    - **Hour check**: each species' best detection in each published hour
      (or `--hours`). `apply` sets `review_status` to confirmed or rejected
      for that species in that hour.
 
    ```
    python3 scripts/review_birdnet.py serve --archive-root <archive-root> --top 20
-   python3 scripts/review_birdnet.py apply --dry-run
+   python3 scripts/review_birdnet.py apply --group-min-confidence Amphibia=0.5 --dry-run
    ```
 4. Rebuild with `scripts/build_web_metadata.py`.
 
