@@ -251,6 +251,44 @@ To test locally, run `wrangler pages dev` with Cloudflare's test keys:
 TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA` (always passes;
 secret `2x0000000000000000000000000000000AA` always fails).
 
+### Listener checks (back end; the page comes next)
+
+Signed-in listeners check short clips: is this really BirdNET's species? Their
+answers, weighed against Tom's answer key, become checks that
+`scripts/review_birdnet.py apply` uses to set each species' cut-off.
+
+- **Clips**: `website/api/checks.json`, written by `scripts/listener_checks.py
+  queue` where the archive is (the G14). Published audio only (inside each
+  session's public window), about 32 clips per species spread over the scores
+  and places, plus the "possible species" BirdNET never reached the usual
+  cut-off for; sensitive and out-of-range species and BirdNET's scores are left
+  out. Times are seconds into the segment's public audio. Rebuild it after
+  publishing a session. Its private twin `<metadata>/check_items.csv` keeps the
+  scores.
+- **Votes**: D1 tables `check_votes` and `check_key` (`schema/d1_checks.sql`;
+  the functions also create them on first use).
+- **Endpoints**: `GET /api/checks/next?species=&n=` (the next clips: not yet
+  answered, fewest votes first), `POST /api/checks/vote` (`{ item_id, verdict:
+  right|wrong|unsure, what? }`), `GET /api/checks/me`, and for administrators
+  `GET /api/admin/checks` (every vote).
+- **Rules**: one answer per listener per clip; it can be changed, except on an
+  answer-key clip, where the first answer stands and Tom's answer is shown
+  afterwards. Answer-key clips are mixed in unannounced: half the clips until a
+  listener has answered 5 of them, then 1 in 10. At most 1,000 votes per
+  listener per day.
+- **Answer key**: Tom's right/wrong marks from `review_birdnet.py serve
+  --published-only`. Load them with `python3 scripts/listener_checks.py key >
+  key.sql`, then `wrangler d1 execute soundscape-comments --remote --file
+  key.sql`.
+- **Bringing the votes home**: open `/api/admin/checks` while signed in as an
+  administrator and save it; `python3 scripts/listener_checks.py import --votes
+  <file>` writes `<metadata>/listener_checks.csv`; then `review_birdnet.py
+  apply`. A listener's votes count once they have answered 5 answer-key clips
+  and agreed with Tom on at least 80% of them, weighted by that agreement; a
+  clip is decided when 3 such votes lean at least two to one.
+- **Before the page goes public**: a rate-limiting rule on `POST
+  /api/checks/vote` in the Cloudflare dashboard.
+
 ## Analytics
 
 `js/analytics.js` sends production visits to the existing `tomarmstrong`

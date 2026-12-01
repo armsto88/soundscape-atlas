@@ -146,6 +146,9 @@ uses the same pattern for the recording's start.
      session's public window) and leaves out species on
      `scripts/sensitive_species.csv` or `scripts/out_of_range_species.csv`:
      use it for clips listeners may be given later, such as an answer key.
+   - Listeners on the website check clips too (`scripts/listener_checks.py`,
+     see docs/website.md, Listener checks); `apply` reads their decided
+     clips from `listener_checks.csv`, and Tom's mark wins on the same clip.
 
    ```
    python3 scripts/review_birdnet.py serve --archive-root <archive-root> --top 20

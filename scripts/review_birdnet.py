@@ -64,6 +64,7 @@ from import_birdnet import (  # noqa: E402
 )
 
 REVIEWS = "birdnet_reviews.csv"
+LISTENER_CHECKS = "listener_checks.csv"  # written by listener_checks.py import
 THRESHOLDS = "species_thresholds.csv"
 REVIEW_FIELDS = ["item_id", "kind", "segment_id", "scientific_name", "common_name", "taxon_group",
                  "start_sec", "end_sec", "confidence", "verdict", "reviewed_at"]
@@ -131,6 +132,15 @@ def names_in(csv_path: Path) -> set:
 def sample_items(results: List[Path], segments, sites, only, top, species_filter, per_species, min_conf, seed,
                  allowed: Optional[Dict[str, Tuple[float, float]]] = None, skip_names: frozenset = frozenset()):
     """allowed: only detections inside these parts of segments (public_parts); skip_names: species to leave out."""
+    by_species = collect_detections(results, segments, only, min_conf, allowed, skip_names)
+    return [make_item("sample", d, segments, sites)
+            for d in pick_sample(by_species, segments, top, species_filter, per_species, seed)]
+
+
+def collect_detections(results: List[Path], segments, only, min_conf,
+                       allowed: Optional[Dict[str, Tuple[float, float]]] = None,
+                       skip_names: frozenset = frozenset()) -> Dict[str, List[dict]]:
+    """BirdNET's raw detections by species key, filtered as sample_items describes."""
     by_species: Dict[str, List[dict]] = defaultdict(list)
     for path in find_result_files(results):
         detections, problem = parse_results(path)
@@ -151,6 +161,14 @@ def sample_items(results: List[Path], segments, sites, only, top, species_filter
             by_species[species_key(d.common, d.scientific)].append({
                 "segment_id": d.segment_id, "common": d.common, "scientific": d.scientific,
                 "start": d.start, "end": d.end, "confidence": d.confidence, "group": d.group})
+    return by_species
+
+
+def pick_sample(by_species: Dict[str, List[dict]], segments, top, species_filter, per_species, seed) -> List[dict]:
+    """per_species detections of each species, spread over the score bands and the places.
+
+    The same results and seed always give the same picks, and a bigger per_species keeps
+    the smaller one's picks (so marks made on a small sample stay part of a bigger one)."""
     order = sorted(by_species, key=lambda k: -len(by_species[k]))
     if species_filter:
         wanted = {s.strip().lower() for s in species_filter}
@@ -179,7 +197,7 @@ def sample_items(results: List[Path], segments, sites, only, top, species_filter
                         band.append(by_place[place].pop())
             picked += band
         rng.shuffle(picked)
-        items += [make_item("sample", d, segments, sites) for d in picked]
+        items += picked
     return items
 
 
@@ -483,6 +501,14 @@ def cmd_apply(args) -> int:
         print(f"No checks yet ({reviews_path} does not exist).", file=sys.stderr)
         return 2
     _, reviews = read_csv(reviews_path)
+    listeners_path = metadata_dir / LISTENER_CHECKS
+    if listeners_path.exists():
+        # decided by listeners on the website (listener_checks.py import); a mark of Tom's on the same clip wins
+        _, listener_rows = read_csv(listeners_path)
+        own = {r["item_id"] for r in reviews}
+        extra = [r for r in listener_rows if r["item_id"] not in own and r.get("verdict") in STATUS]
+        reviews = reviews + extra
+        print(f"Listener checks: {len(extra)} decided clip(s) from {LISTENER_CHECKS}.")
     det_path = metadata_dir / "birdnet_detections.csv"
     header, rows = read_csv(det_path)
 
