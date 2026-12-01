@@ -251,11 +251,24 @@ To test locally, run `wrangler pages dev` with Cloudflare's test keys:
 TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA` (always passes;
 secret `2x0000000000000000000000000000000AA` always fails).
 
-### Listener checks (back end; the page comes next)
+### Listener checks
 
 Signed-in listeners check short clips: is this really BirdNET's species? Their
 answers, weighed against Tom's answer key, become checks that
 `scripts/review_birdnet.py apply` uses to set each species' cut-off.
+
+- **The page**: `#/check` (`js/check.js`, under the Species tab; linked from
+  the Species page, the "Heard here" help and About). It explains checking and
+  asks for an account; signed in, Start checking (any species, the clips most
+  in need first) or a species from the list, with the possible species apart.
+  A round is 10 clips: the plate, "Is this a …?", the place and time, a bar
+  with the call in the shaded part, Play, then Yes / No / Not sure (keys 1, 2,
+  3; space plays). No asks what it was instead (optional). After an
+  answer-key clip the listener sees Tom's answer. Each clip is a few seconds of
+  the hour's public Opus file: finding the spot takes the browser about 3 s
+  cold, so a quiet second audio element finds the next clip while this one
+  plays (then about 0.5 s). Small files cut per clip would make every clip
+  instant and allow a spectrogram per clip.
 
 - **Clips**: `website/api/checks.json`, written by `scripts/listener_checks.py
   queue` where the archive is (the G14). Published audio only (inside each

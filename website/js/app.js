@@ -1,6 +1,7 @@
 // Entry point: loads the index, mounts the player and routes by URL hash:
 // #/ (atlas), #/site/<id>?at=<segment id> (a place, opened at an hour;
-// &t=<seconds> also cues the player there), #/about. Old #/hour/<segment id> links, and ?segment=<id> links from the
+// &t=<seconds> also cues the player there), #/about, #/species, #/check (help check
+// BirdNET's species, js/check.js), #/library. Old #/hour/<segment id> links, and ?segment=<id> links from the
 // previous site, open the place at that hour.
 
 import { el, PHONE_MEDIA } from "./util.js";
@@ -14,6 +15,7 @@ import { renderAdmin } from "./admin.js";
 import * as atlas from "./atlas.js";
 import * as site from "./site.js";
 import { renderSpeciesIndex } from "./speciesindex.js";
+import { renderCheck } from "./check.js";
 import { onThemeChange } from "./theme.js";
 
 const state = { model: null, atlasView: null, atlasOpen: null, atlasSelected: null, current: null, featured: null };
@@ -56,10 +58,10 @@ function render() {
   main.innerHTML = "";
   document.body.dataset.screen = route.name;
   for (const link of document.querySelectorAll(".topbar nav a")) {
-    link.classList.toggle("active", link.dataset.route === (route.name === "site" ? "atlas" : route.name));
+    link.classList.toggle("active", link.dataset.route === ({ site: "atlas", check: "species" }[route.name] || route.name));
   }
-  // the tab bar on phones: a place belongs to the atlas; About and admin live under Library there
-  const tab = { site: "atlas", species: "species", library: "library", about: "library", admin: "library" }[route.name] || "atlas";
+  // the tab bar on phones: a place belongs to the atlas, checking to Species; About and admin live under Library there
+  const tab = { site: "atlas", species: "species", check: "species", library: "library", about: "library", admin: "library" }[route.name] || "atlas";
   for (const link of document.querySelectorAll(".tabbar a")) {
     const on = link.dataset.tab === tab;
     link.classList.toggle("active", on);
@@ -87,6 +89,11 @@ function render() {
     title = "Species · Soundscape Atlas";
     path = "/species";
     window.scrollTo(0, 0);
+  } else if (route.name === "check") {
+    state.current = renderCheck(main, state.model, route.params);
+    title = "Help check · Soundscape Atlas";
+    path = "/check";
+    window.scrollTo(0, 0);
   } else if (route.name === "library") {
     renderLibrary(main, state.model, route.params);
     title = "My library · Soundscape Atlas";
@@ -112,7 +119,8 @@ function renderAbout(main) {
     // a plain link: no Facebook widget, so nothing of Meta's loads here
     el("p", {}, "New places and recordings are posted on ",
       el("a", { href: "https://www.facebook.com/profile.php?id=61597097846217", target: "_blank", rel: "noopener" }, "Facebook ↗"), "."),
-    el("p", {}, "The species on each hour's timeline were identified automatically by BirdNET+ V3.0 (Cornell Lab of Ornithology and Chemnitz University of Technology) and may contain errors. Species marked as checked by ear have been confirmed by a person."),
+    el("p", {}, "The species on each hour's timeline were identified automatically by BirdNET+ V3.0 (Cornell Lab of Ornithology and Chemnitz University of Technology) and may contain errors. Species marked as checked by ear have been confirmed by a person. ",
+      el("a", { href: "#/check" }, "You can help check them"), "."),
     el("p", {}, "Bird plates are hand-cut 1800s illustrations by John Gould and others, from the Fugleramme project (CC BY-SA 4.0). Frogs are drawn in the same style from openly licensed photos (CC BY-SA 4.0). ",
       el("a", { href: "art/birds/CREDITS.md" }, "Bird credits"), " · ", el("a", { href: "art/frogs/CREDITS.md" }, "Frog credits"), "."),
     el("p", {}, "Map data © ", el("a", { href: "https://www.openstreetmap.org/copyright" }, "OpenStreetMap contributors"),

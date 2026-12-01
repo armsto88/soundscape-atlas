@@ -75,7 +75,8 @@ export function renderSpeciesIndex(main, model) {
   showAll();
   main.append(el("article", { class: `page species-index${wide ? " wide" : ""}` },
     el("h1", {}, "Species"),
-    el("p", { class: "muted" }, `${plural(birds.length, "bird")} and ${plural(frogs.length, "frog")} heard so far. Pick one to see where.`),
+    el("p", { class: "muted" }, `${plural(birds.length, "bird")} and ${plural(frogs.length, "frog")} heard so far. Pick one to see where. `,
+      "BirdNET names them and can be wrong: ", el("a", { href: "#/check" }, "help check them"), "."),
     el("div", { class: "sp-tools" }, el("div", { class: "find species-find" }, el("span", { class: "find-icon", html: ICON_FIND }), input), filter),
     list));
 }

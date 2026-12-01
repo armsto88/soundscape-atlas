@@ -147,7 +147,7 @@ export function account() {
 
 export function libraryHref() {
   const from = location.hash;
-  return from.startsWith("#/site/") ? `#/library?from=${encodeURIComponent(from)}` : "#/library";
+  return from.startsWith("#/site/") || from.startsWith("#/check") ? `#/library?from=${encodeURIComponent(from)}` : "#/library";
 }
 
 export function recordingLink(model, scope, id) {
@@ -228,7 +228,8 @@ export function createSaveControl(scope) {
 }
 
 export function renderLibrary(main, model, params) {
-  const back = params.from?.startsWith("#/site/") ? el("a", { href: params.from }, "← Back to recording") : null;
+  const back = params.from?.startsWith("#/site/") ? el("a", { href: params.from }, "← Back to recording")
+    : params.from?.startsWith("#/check") ? el("a", { href: params.from }, "← Back to checking") : null;
   const status = el("p", { class: "account-error", role: "status" });
   const content = el("div", {}, el("p", { class: "muted" }, "Loading your library…"));
   // On phones the tab bar has no About or account menu: both live here. Wide
