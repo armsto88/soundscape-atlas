@@ -12,7 +12,7 @@ Writes two kinds of file next to --output:
                                     back-to-back detections of a species are merged
                                     into calling bouts, rejected ones are left out,
                                     and so are species listed in
-                                    out_of_range_species.csv for the site's country
+                                    out_of_range_species.csv for the site's country or state
 
 Keeping detections out of the index keeps it small: one file of everything
 grows past Cloudflare Pages' 25 MiB per-file limit after a few weeks of audio.
@@ -303,7 +303,8 @@ def load_sensitive_species(path: Path) -> Tuple[Dict[str, Dict[str, float]], Dic
 
 def load_out_of_range(path: Path) -> Dict[str, set]:
     """{name key: country codes}: each species in out_of_range_species.csv, by
-    scientific and by common name, with the countries where it does not live."""
+    scientific and by common name, with the countries (AU) or states (AU-NSW)
+    where it does not live."""
     countries: Dict[str, set] = defaultdict(set)
     if not path.is_file():
         print(f"warning: {path} not found; no species are left out as misidentifications", file=sys.stderr)
@@ -457,8 +458,10 @@ def build_outputs(metadata_dir: Path, segments: List[dict], sensitive_path: Path
     misidentified: Counter = Counter()
 
     def out_of_range(detection: dict, site_id: str) -> bool:
-        country = str(sites_by_id.get(site_id, {}).get("country_code") or "").strip().upper()
-        return any(country in out_of_range_lists.get(name_key(detection.get(field) or ""), ())
+        site = sites_by_id.get(site_id, {})
+        country = str(site.get("country_code") or "").strip().upper()
+        places = {country, f"{country}-{str(site.get('region_code') or '').strip().upper()}"}
+        return any(places & out_of_range_lists.get(name_key(detection.get(field) or ""), set())
                    for field in ("scientific_name", "common_name"))
 
     detections_by_segment: Dict[str, List[dict]] = defaultdict(list)
