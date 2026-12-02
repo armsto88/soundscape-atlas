@@ -82,10 +82,11 @@ def clip_key(segment_id: str, start: float, end: float) -> str:
     return hashlib.sha1(f"{segment_id}:{start:.2f}:{end:.2f}".encode()).hexdigest()[:16]
 
 
-def make_item(kind: str, det: dict, segments: Dict[str, dict], sites: Dict[str, dict], count: int = 0) -> dict:
+def make_item(kind: str, det: dict, segments: Dict[str, dict], sites: Dict[str, dict], count: int = 0,
+              note: str = "") -> dict:
     seg = segments[det["segment_id"]]
     key = species_key(det["common"], det["scientific"])
-    item_id = (f"sample:{det['segment_id']}:{key}:{int(round(det['start'] * 10))}" if kind == "sample"
+    item_id = (f"{kind}:{det['segment_id']}:{key}:{int(round(det['start'] * 10))}" if kind in ("sample", "find")
                else f"hour:{det['segment_id']}:{key}")
     clip_from = max(0.0, det["start"] - PAD)
     length = det["end"] + PAD - clip_from
@@ -103,6 +104,7 @@ def make_item(kind: str, det: dict, segments: Dict[str, dict], sites: Dict[str, 
         "clip_from": clip_from, "clip_length": length,
         "win_from": (det["start"] - clip_from) / length, "win_to": (det["end"] - clip_from) / length,
         "site": sites.get(seg["site_id"], {}).get("site_name", seg["site_id"]), "time": label, "hour": hour,
+        "note": note,
     }
 
 
@@ -198,6 +200,111 @@ def pick_sample(by_species: Dict[str, List[dict]], segments, top, species_filter
             picked += band
         rng.shuffle(picked)
         items += picked
+    return items
+
+
+QUIET_GROUPS = {"Mammalia", "Reptilia"}  # finds: these are offered even when BirdNET was unsure
+GROUP_WORDS = {"Aves": "bird", "Amphibia": "frog", "Mammalia": "mammal", "Insecta": "insect", "Reptilia": "reptile"}
+
+
+def watch_list(path: Path) -> List[str]:
+    """scripts/watch_species.csv: genera ("Ninox") or species ("Lewinia pectoralis"), lower case."""
+    if not path.exists():
+        return []
+    _, rows = read_csv(path)
+    return [r["match"].strip().lower() for r in rows if r.get("match", "").strip()]
+
+
+def watched(scientific: str, watch: List[str]) -> bool:
+    name = scientific.strip().lower()
+    return any(name == w or name.startswith(w + " ") for w in watch)
+
+
+def find_items(results: List[Path], metadata_dir: Path, segments, sites, min_likely: float, min_best: float,
+               per_species: int, interesting: bool = False, species: List[str] = (),
+               all_audio: bool = False) -> List[dict]:
+    """The best calls of each species BirdNET heard in the published audio that the site
+    does not show at that place yet: any animal group (run_birdnet.py --groups ...),
+    plausible there by BirdNET's location model (<session>.geomodel.csv beside the
+    results, the week's probability at least min_likely), with a call of at least
+    min_best (any call for mammals and reptiles). Out-of-range species are left out;
+    sensitive ones are kept (this page is for Tom) and marked.
+
+    interesting: only mammals and reptiles, species on a sensitive list and species on
+    Tom's watch list (scripts/watch_species.csv); for the last two a call of 0.35 will do.
+    A sensitive species counts as new even where BirdNET found it above the cut-off: the
+    site leaves it out at places published exactly, so nobody has heard it there.
+
+    species: only these species (common or scientific names), whether on the site or not
+    and however unlikely, per_species clips from each session; all_audio: unpublished
+    hours too."""
+    allowed = public_parts(metadata_dir, segments)
+    here = Path(__file__).resolve().parent
+    out_of_range = frozenset(names_in(here / "out_of_range_species.csv"))
+    sensitive = names_in(here / "sensitive_species.csv")
+    watch = watch_list(here / "watch_species.csv")
+    by_species = collect_detections(results, segments, None, 0.25, None if all_audio else allowed, out_of_range)
+    wanted = {name.strip().lower() for name in species}
+    if wanted:
+        by_species = {k: v for k, v in by_species.items() if k in wanted or v[0]["common"].strip().lower() in wanted}
+    _, rows = read_csv(metadata_dir / "birdnet_detections.csv")
+    on_site: Dict[str, set] = defaultdict(set)
+    judged = set()  # calls already marked wrong: not offered again
+    for row in rows:
+        seg = segments.get(row["segment_id"])
+        key = species_key(row["common_name"], row["scientific_name"])
+        if row.get("review_status") == "rejected":
+            judged.add((row["segment_id"], key, int(round(float(row["start_sec"] or 0) * 10))))
+        elif seg and row["segment_id"] in allowed:
+            on_site[seg["site_id"]].add(key)
+    likely: Dict[Tuple[str, str], float] = {}
+    for folder in results:
+        for path in folder.glob("*/*.geomodel.csv"):
+            session_id = path.name[: -len(".geomodel.csv")]
+            _, geo_rows = read_csv(path)
+            for r in geo_rows:
+                likely[(session_id, r["scientific_name"].strip().lower())] = float(r.get("p_week") or 0)
+    found = []
+    for key, dets in by_species.items():
+        group = dets[0]["group"] or ""
+        if group in ("Anthropogenic", "Geophony", "Music") or key == "homo sapiens":
+            continue
+        by_place: Dict[str, List[dict]] = defaultdict(list)  # by session when species are named
+        for d in dets:
+            if (d["segment_id"], key, int(round(d["start"] * 10))) not in judged:
+                seg = segments[d["segment_id"]]
+                by_place[seg["session_id"] if wanted else seg["site_id"]].append(d)
+        for place, place_dets in by_place.items():
+            site_id = segments[place_dets[0]["segment_id"]]["site_id"]
+            is_sensitive = key in sensitive or place_dets[0]["common"].strip().lower() in sensitive
+            if wanted:
+                published = any(d["segment_id"] in allowed for d in place_dets)
+                found.append((False, group, -max(d["confidence"] for d in place_dets), key, place, place_dets, 1.0,
+                              "" if published else " · not published"))
+                continue
+            if key in on_site[site_id] and not is_sensitive:
+                continue
+            p = max(likely.get((segments[d["segment_id"]]["session_id"], d["scientific"].strip().lower()), 0.0)
+                    for d in place_dets)
+            best = max(d["confidence"] for d in place_dets)
+            special = is_sensitive or watched(place_dets[0]["scientific"], watch)
+            if interesting and not (special or group in QUIET_GROUPS):
+                continue
+            needed = 0.35 if interesting and special else min_best
+            if p < min_likely or (best < needed and group not in QUIET_GROUPS):
+                continue
+            found.append((group not in QUIET_GROUPS, group, -best, key, place, place_dets, p, ""))
+    items = []
+    for _, group, _, key, place, place_dets, p, extra in sorted(found, key=lambda f: f[:5]):
+        picked: List[dict] = []
+        for d in sorted(place_dets, key=lambda d: -d["confidence"]):
+            if all(abs(d["start"] - x["start"]) >= 3 or d["segment_id"] != x["segment_id"] for x in picked):
+                picked.append(d)
+            if len(picked) == per_species:
+                break
+        flag = " · on a sensitive list" if key in sensitive or place_dets[0]["common"].strip().lower() in sensitive else ""
+        note = f"{GROUP_WORDS.get(group, group.lower() or 'animal')} · {len(place_dets)} call(s) found here{flag}{extra}"
+        items += [make_item("find", d, segments, sites, len(place_dets), note) for d in picked]
     return items
 
 
@@ -322,11 +429,12 @@ class Review:
 
     def payload(self) -> dict:
         public = ("id", "kind", "segment_id", "species_key", "scientific", "common", "group", "count",
-                  "clip", "win_from", "win_to", "site", "time", "hour")
+                  "clip", "win_from", "win_to", "site", "time", "hour", "note")
         items = [{k: item[k] for k in public} for item in self.items.values()]
         return {
             "sample": [i for i in items if i["kind"] == "sample"],
             "hours": [i for i in items if i["kind"] == "hour"],
+            "finds": [i for i in items if i["kind"] == "find"],
             "verdicts": {k: r["verdict"] for k, r in self.reviews.items() if k in self.items},
             "reviews_file": str(self.path),
         }
@@ -389,17 +497,26 @@ def cmd_serve(args) -> int:
         here = Path(__file__).resolve().parent
         skip = frozenset(names_in(here / "sensitive_species.csv") | names_in(here / "out_of_range_species.csv"))
         print(f"Published only: {len(allowed)} published hours; {len(skip)} sensitive or out-of-range names left out.")
-    items = sample_items(results, segments, sites, args.only, args.top, args.species, args.per_species,
-                         args.min_conf, args.seed, allowed, skip)
-    if not args.no_hours:
-        items += hour_items(metadata_dir, segments, sites, args.only, args.hours)
+    if args.finds:
+        # only finds: from the all-groups results (or --results)
+        found_in = [Path(p).expanduser() for p in args.results] or [args.archive_root / "birdnet_allgroups"]
+        items = find_items(found_in, metadata_dir, segments, sites, args.min_likely, args.find_min_best, args.per_find,
+                           args.interesting, args.species, args.all_audio)
+        print(f"Finds: {len(items)} clip(s) of {len({(i['species_key'], i['site']) for i in items})} species "
+              f"not on the site at their place yet.")
+    else:
+        items = sample_items(results, segments, sites, args.only, args.top, args.species, args.per_species,
+                             args.min_conf, args.seed, allowed, skip)
+        if not args.no_hours:
+            items += hour_items(metadata_dir, segments, sites, args.only, args.hours)
     if not items:
         print("Nothing to review: no BirdNET results or hours match.", file=sys.stderr)
         return 2
     review = Review(args.archive_root, metadata_dir, items, segments)
     n_sample = sum(1 for i in items if i["kind"] == "sample")
+    n_hours = sum(1 for i in items if i["kind"] == "hour")
     print(f"{n_sample} sample clip(s) for {len({i['species_key'] for i in items if i['kind'] == 'sample'})} species, "
-          f"{len(items) - n_sample} hour check(s). Marks go to {review.path}")
+          f"{n_hours} hour check(s), {len(items) - n_sample - n_hours} find(s). Marks go to {review.path}")
     server = ThreadingHTTPServer(("127.0.0.1", args.port), make_handler(review))
     print(f"Open http://127.0.0.1:{args.port}/ (Ctrl+C to stop)", flush=True)
     try:
@@ -516,7 +633,7 @@ def cmd_apply(args) -> int:
     det_verdict, hour_verdict = {}, {}
     for r in reviews:
         key = species_key(r["common_name"], r["scientific_name"])
-        if r["kind"] == "sample":
+        if r["kind"] in ("sample", "find"):
             det_verdict[(r["segment_id"], key, int(round(float(r["start_sec"]) * 10)))] = r["verdict"]
         else:
             hour_verdict[(r["segment_id"], key)] = r["verdict"]
@@ -617,7 +734,7 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 4px;font-size:12px}
 </style></head><body><main>
 <header>
 <h1>BirdNET check</h1>
-<div class="tabs"><button class="tab" data-tab="sample">Species sample</button><button class="tab" data-tab="hours">Hour check</button>
+<div class="tabs"><button class="tab" data-tab="sample">Species sample</button><button class="tab" data-tab="hours">Hour check</button><button class="tab" data-tab="finds">Finds</button>
 <label class="small"><input type="checkbox" id="autoplay" checked> play next automatically</label>
 <span class="small muted" id="progress"></span> <span class="small" id="status"></span></div>
 <div class="small muted" id="help" style="margin-top:4px"></div>
@@ -627,7 +744,9 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 4px;font-size:12px}
 const HELP = {
   sample: "Is this species calling between the dashed lines? Scores are hidden on purpose.",
   hours: "Is this species really in this hour? One check per species and hour; right shows it, wrong hides it.",
+  finds: "Is this species really calling here? BirdNET's best calls of species not on the site at this place yet, mammals and insects too. Right adds the call to the site, checked by ear; wrong leaves it out.",
 };
+const TAB_NAMES = {sample: "Species sample", hours: "Hour check", finds: "Finds"};
 const KEYS = " Keys: <kbd>space</kbd> play/pause, <kbd>1</kbd> right, <kbd>2</kbd> wrong, <kbd>3</kbd> unsure, <kbd>&darr;</kbd>/<kbd>&uarr;</kbd> next/previous.";
 let D = null, verdicts = {}, tab = "sample", order = [], cur = -1;
 const started = Date.now(); let markedNow = 0;
@@ -636,22 +755,23 @@ function esc(s) { return String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": 
 
 function render() {
   document.querySelectorAll(".tab").forEach(b => { b.classList.toggle("on", b.dataset.tab === tab);
-    const n = D[b.dataset.tab].length; b.textContent = (b.dataset.tab === "sample" ? "Species sample" : "Hour check") + ` (${n})`; });
+    const n = (D[b.dataset.tab] || []).length; b.textContent = TAB_NAMES[b.dataset.tab] + ` (${n})`; b.hidden = !n && b.dataset.tab === "finds"; });
   $("#help").innerHTML = esc(HELP[tab]) + KEYS;
   const items = D[tab], list = $("#list"); list.innerHTML = "";
   if (!items.length) { list.innerHTML = `<p class="muted">Nothing here.${tab === "hours" ? " No published hours yet (or start with --hours)." : ""}</p>`; }
   const groups = new Map();
-  for (const it of items) { const g = tab === "sample" ? it.species_key : it.segment_id; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(it); }
+  for (const it of items) { const g = tab === "sample" ? it.species_key : tab === "finds" ? it.site + "|" + it.species_key + "|" + it.note : it.segment_id; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(it); }
   order = [];
   for (const [g, its] of groups) {
     const div = document.createElement("div"); div.className = "group";
     const f = its[0];
     div.innerHTML = tab === "sample" ? `<h2>${esc(f.common)} <i>${esc(f.scientific)}</i> <span class="small muted" data-count></span></h2>`
+                  : tab === "finds" ? `<h2>${esc(f.common)} <i>${esc(f.scientific)}</i> · ${esc(f.site)} <span class="small muted">${esc(f.note)}</span> <span class="small muted" data-count></span></h2>`
                                      : `<h2>${esc(f.site)} · ${esc(f.hour)} <span class="small muted" data-count></span></h2>`;
     const grid = document.createElement("div"); grid.className = "grid";
     for (const it of its) {
       const el = document.createElement("div"); el.className = "clip"; el.dataset.id = it.id;
-      const label = tab === "sample" ? `${esc(it.site)} · ${esc(it.time)}` : `<b>${esc(it.common)}</b> · ${it.count}× this hour`;
+      const label = tab !== "hours" ? `${esc(it.site)} · ${esc(it.time)}` : `<b>${esc(it.common)}</b> · ${it.count}× this hour`;
       el.innerHTML = `<div class="spec"><img loading="lazy" src="/clip/${it.clip}.jpg" alt=""><span class="win" style="left:${it.win_from * 100}%;width:${(it.win_to - it.win_from) * 100}%"></span><span class="head"></span></div>
         <div class="small muted" style="margin-top:4px">${label}</div>
         <div class="btns"><button class="play">&#9654; play</button><button class="right">right</button><button class="wrong">wrong</button><button class="unsure">unsure</button></div>`;
@@ -726,7 +846,7 @@ document.addEventListener("keydown", e => {
   else if (e.key === "ArrowUp" || e.key === "k") { e.preventDefault(); select(cur - 1, false); }
 });
 document.querySelectorAll(".tab").forEach(b => b.onclick = () => { player.pause(); playing = null; tab = b.dataset.tab; render(); });
-fetch("/api/items").then(r => r.json()).then(d => { D = d; verdicts = d.verdicts; if (!D.sample.length && D.hours.length) tab = "hours"; render(); });
+fetch("/api/items").then(r => r.json()).then(d => { D = d; verdicts = d.verdicts; if (!D.sample.length) tab = D.finds.length ? "finds" : D.hours.length ? "hours" : tab; render(); });
 </script></main></body></html>
 """
 
@@ -749,6 +869,20 @@ def main() -> int:
     serve.add_argument("--min-conf", type=float, default=0.25, help="lowest score to sample (default 0.25)")
     serve.add_argument("--hours", nargs="+", default=[], help="segment IDs for the hour check (default: published)")
     serve.add_argument("--no-hours", action="store_true", help="species sample only, no hour check")
+    serve.add_argument("--finds", action="store_true",
+                       help="only finds: species in the published audio that the site does not show at that place "
+                            "yet, from <archive-root>/birdnet_allgroups (or --results), plausible by BirdNET's "
+                            "location model")
+    serve.add_argument("--min-likely", type=float, default=0.02,
+                       help="finds: lowest location-model probability for the week (default 0.02)")
+    serve.add_argument("--find-min-best", type=float, default=0.5,
+                       help="finds: a call at least this sure (default 0.5; mammals and reptiles any)")
+    serve.add_argument("--per-find", type=int, default=3, help="finds: clips per species and place (default 3)")
+    serve.add_argument("--all-audio", action="store_true",
+                       help="finds with --species: unpublished hours too (for Tom's own checks)")
+    serve.add_argument("--interesting", action="store_true",
+                       help="finds: only mammals and reptiles, sensitive species and Tom's watch list "
+                            "(scripts/watch_species.csv)")
     serve.add_argument("--published-only", action="store_true",
                        help="sample only the published audio, leaving out sensitive and out-of-range species "
                             "(for clips listeners may check later, e.g. an answer key)")
