@@ -21,6 +21,8 @@ const pct = (x) => `${Math.round(x * 100)}%`;
 // like el(): skips empty entries and unpacks lists (the DOM's own append does neither)
 const add = (node, ...children) => append(node, children);
 const checkKey = (sp) => (sp.scientific || sp.name).toLowerCase(); // as in api/checks.json
+// the check page, coming back here afterwards
+const checkHref = (sp) => `#/check?${sp ? `species=${encodeURIComponent(checkKey(sp))}&` : ""}from=${encodeURIComponent(location.hash)}`;
 
 // Who called in which five-minute spans, and the session's coverage.
 function measure(session) {
@@ -64,22 +66,24 @@ export function renderSessionSummary(session, { onPlay }) {
   const frogs = tally.filter((h) => h.sp.frog).length;
 
   const line = ready
-    ? `${plural(tally.length, "species", "species")} · ${pct(m.coverage)} of the calling checked`
-    : `not ready yet · ${pct(m.coverage)} of the calling checked`;
+    ? `${plural(tally.length, "species", "species")} · counted from checked species`
+    : `waiting for checks · ${counting.length} of ${plural(m.heard.length, "species", "species")} checked`;
   const root = el("details", { class: "summary-block", open: ready },
     el("summary", {}, el("span", { class: "sum-title" }, "Session summary"), el("span", { class: "muted" }, line)));
 
   if (!ready) {
     const helps = waiting.slice(0, 3);
     add(root, 
+      el("p", {}, "BirdNET names the species in these recordings automatically, and it makes mistakes. So this summary only uses species that listeners have checked by ear. It opens once the checked species make up most of what was heard here: 80% of the calling."),
+      el("p", {}, `Checked so far: ${counting.length} of ${plural(m.heard.length, "species", "species")}, ${pct(m.coverage)} of the calling.`),
       coverageBar(m.coverage),
-      el("p", {}, `The numbers for this session appear once the species heard here have been checked by ear: so far ${plural(counting.length, "species", "species")} of ${m.heard.length}, ${pct(m.coverage)} of the calling. The summary shows from ${pct(COVERAGE)}.`),
-      helps.length ? el("h4", {}, "These would help most") : null,
+      helps.length ? el("h4", {}, "Checking these would help most") : null,
       helps.length ? el("ul", { class: "sum-helps" }, helps.map((h) => el("li", {},
         speciesThumb(h.sp),
-        el("span", { class: "sum-help-name" }, el("b", {}, h.sp.name), el("small", { class: "muted" }, `calling ${pct(h.share)} of the session · +${pct(h.gain)}`)),
-        el("a", { class: "btn", href: `#/check?species=${encodeURIComponent(checkKey(h.sp))}` }, "Check")))) : null,
-      el("p", { class: "muted" }, el("a", { href: "#/check" }, "Help check"), " · a few seconds a clip."));
+        el("span", { class: "sum-help-name" }, el("b", {}, h.sp.name), el("small", { class: "muted" }, `heard ${pct(h.share)} of the time`)),
+        el("a", { class: "btn", href: checkHref(h.sp) }, "Check")))) : null,
+      el("p", { class: "muted" }, "Each check takes a few seconds: listen to a short clip and say whether BirdNET got it right. ",
+        el("a", { href: checkHref(null) }, "Help check")));
     return root;
   }
 
@@ -148,7 +152,7 @@ export function renderSessionSummary(session, { onPlay }) {
     coverageBar(m.coverage),
     el("p", { class: "muted" }, `Counted from ${plural(counting.length, "species", "species")} whose BirdNET results have been checked by listeners, ${pct(m.coverage)} of the calling found here`,
       session.heard && tally.length > counting.length ? `, and ${plural(tally.length - counting.length, "species", "species")} with a call checked by ear` : "", ". ",
-      el("a", { href: "#/check" }, "How checking works"), "."),
+      el("a", { href: checkHref(null) }, "How checking works"), "."),
     tiles,
     el("h4", {}, "Through the session"), chart,
     rise ? [el("h4", {}, "Dawn chorus"), dawnEl] : null,
@@ -158,7 +162,7 @@ export function renderSessionSummary(session, { onPlay }) {
       el("p", { class: "muted" }, "Heard here too, but not yet checked enough to count."),
       el("p", { class: "sum-chips" }, notYet.map((h) => el("span", {}, h.sp.name)),
         waiting.length > notYet.length ? el("span", {}, `+ ${waiting.length - notYet.length} more`) : null),
-      el("a", { class: "btn", href: "#/check" }, "Help check them")) : null);
+      el("a", { class: "btn", href: checkHref(null) }, "Help check them")) : null);
 
   // the dawn chorus needs the calls themselves: loaded when the summary is near
   if (rise) {

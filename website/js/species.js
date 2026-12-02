@@ -111,7 +111,7 @@ export function renderSpecies(site, opts = {}) {
   };
   const help = info("the species here",
     el("p", {}, "Every species BirdNET found in the published hours here, most calls first. The ring around each picture shows that species' share of all the calls detected here; ✓ means some of its calls were checked by ear. ",
-      el("a", { href: "#/check" }, "Help check them"), "."),
+      el("a", { href: `#/check?from=${encodeURIComponent(location.hash)}` }, "Help check them"), "."),
     opts.onPick ? el("p", {}, "Press a picture to jump to a matching session. Each chart marks when the species called.") : null);
   return el("section", { class: "site-species" },
     el("h2", {}, "Heard here", help.button), help.panel,

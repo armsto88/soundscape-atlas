@@ -313,9 +313,11 @@ tally, a species with a call checked by ear counts too.
 - **When it shows**: once counting species cover 80% of the session's calling
   time (`COVERAGE`): species × five-minute spans, from each hour's bins, so a
   frog calling all night counts for its time, not its thousands of calls.
-  Until then it is one closed line, "not ready yet · N% of the calling
-  checked", which opens to the three species whose checks would help most
-  (each with a Check link).
+  Until then it is one closed line, "waiting for checks · N of M species
+  checked", which opens to a plain explanation and the three species whose
+  checks would help most (each with a Check link). Links into the check page
+  carry `from` (the recording, Species or About), so the check page offers the
+  way back at the top and when a round ends.
 - **What it shows**: the coverage; species (birds, frogs), sunrise and how long
   before it the first checked bird sang, the busiest five minutes; checked bird
   species per five minutes through the session, with checked frogs below; the

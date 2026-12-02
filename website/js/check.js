@@ -50,6 +50,11 @@ export function renderCheck(main, model, params) {
   const root = el("article", { class: "page check-page" });
   main.append(root);
   const status = el("p", { class: "account-error", role: "status" });
+  // where the listener came from (a recording, Species, About): the way back after checking
+  const from = /^#\/(site\/|species|about)/.test(params.from || "") ? params.from : null;
+  const withFrom = (hash) => (from ? `${hash}${hash.includes("?") ? "&" : "?"}from=${encodeURIComponent(from)}` : hash);
+  const backLabel = from && from.startsWith("#/site/") ? "Back to the recording" : "Back";
+  const backLink = () => (from ? el("p", { class: "back" }, el("a", { href: from }, `← ${backLabel}`)) : null);
   // the page's content; like el(), it skips empty entries and unpacks lists
   const fill = (...children) => { root.replaceChildren(); append(root, children); };
   let destroyed = false;
@@ -62,6 +67,12 @@ export function renderCheck(main, model, params) {
   let view = null;     // the clip card on screen: { button, head }
   let frame = 0;
   let waiting = false;
+  let onMetadata = null; // what to do once the clip's file has loaded (the latest request only)
+  audio.addEventListener("loadedmetadata", () => {
+    const go = onMetadata;
+    onMetadata = null;
+    if (go) go();
+  });
 
   function drawClip() {
     if (!view || !clip) return;
@@ -82,14 +93,15 @@ export function renderCheck(main, model, params) {
     if (!clip) return;
     if (player.audio && !player.audio.paused) player.pause(); // one sound at a time
     const start = () => {
+      if (!clip) return; // the round moved on before the clip loaded
       if (fromStart || audio.currentTime < clip.from || audio.currentTime >= clip.to - 0.05) audio.currentTime = clip.from;
       audio.play().catch((error) => {
         if (error && error.name !== "AbortError") status.textContent = "The clip could not play. Press Play to try again.";
       });
     };
     if (audio.src !== clip.url) {
+      onMetadata = () => { if (clip) { audio.currentTime = clip.from; start(); } }; // only the latest clip's
       audio.src = clip.url;
-      audio.addEventListener("loadedmetadata", () => { audio.currentTime = clip.from; start(); }, { once: true });
       waiting = true;
       drawClip();
     } else {
@@ -180,7 +192,7 @@ export function renderCheck(main, model, params) {
       el("p", { class: "muted" }, "BirdNET's score is hidden, so it doesn't sway you. Now and then a clip Tom has already checked comes up; that is how we know whose answers to trust. Afterwards you see what he heard."),
     ];
     if (!user) {
-      fill(...intro, el("p", {}, "Checking needs an account, so answers can be told apart."),
+      fill(backLink(), ...intro, el("p", {}, "Checking needs an account, so answers can be told apart."),
         el("div", { class: "actions" }, el("a", { class: "btn btn-primary", href: libraryHref() }, "Sign in or create an account")));
       return;
     }
@@ -189,13 +201,13 @@ export function renderCheck(main, model, params) {
       if (sp) return round(queue, sp);
     }
     const me = await requestApi("checks/me").catch(() => null);
-    const pick = (sp) => el("li", {}, el("a", { class: "sp-row", href: `#/check?species=${encodeURIComponent(sp.key)}` },
+    const pick = (sp) => el("li", {}, el("a", { class: "sp-row", href: withFrom(`#/check?species=${encodeURIComponent(sp.key)}`) },
       speciesThumb(sp),
       el("span", { class: "sp-name" }, el("b", {}, sp.name), sp.scientific ? el("i", {}, sp.scientific) : null)));
     const birds = queue.species.filter((s) => !s.frog && !s.possible);
     const frogs = queue.species.filter((s) => s.frog && !s.possible);
     const possible = queue.species.filter((s) => s.possible);
-    fill(...intro, status,
+    fill(backLink(), ...intro, status,
       me && me.checks ? el("p", {}, `You've checked ${plural(me.checks, "clip")} so far. Thank you!`) : null,
       el("div", { class: "actions" },
         el("button", { class: "btn btn-primary", type: "button", onclick: () => round(queue, null) }, "Start checking"),
@@ -223,7 +235,8 @@ export function renderCheck(main, model, params) {
     if (!items.length) {
       fill(el("h1", {}, chosen ? `Every clip of the ${chosen.name} is checked` : "Every clip is checked"),
         el("p", {}, "You've answered all the clips there are for now. Thank you! New ones come with each new recording."),
-        el("div", { class: "actions" }, el("a", { class: "btn", href: "#/check" }, "Pick another species")));
+        el("div", { class: "actions" }, el("a", { class: "btn", href: withFrom("#/check") }, "Pick another species"),
+          from ? el("a", { class: "btn", href: from }, backLabel) : null));
       return;
     }
     let at = 0;
@@ -290,7 +303,7 @@ export function renderCheck(main, model, params) {
         onKey = (key2) => { if (key2 === "Enter") next(); };
       };
       fill(
-        el("p", { class: "back" }, el("a", { href: "#/check" }, "← All species")),
+        el("p", { class: "back" }, from ? el("a", { href: from }, `← ${backLabel}`) : el("a", { href: "#/check" }, "← All species")),
         header(sp), status,
         el("p", { class: "check-count" }, el("span", {}, `Clip ${at + 1} of ${items.length}`), dots),
         clipCard(item), answers,
@@ -310,7 +323,8 @@ export function renderCheck(main, model, params) {
         el("p", {}, `That's ${plural(answered, "clip")} checked.`, chosen ? ` Every answer brings the ${chosen.name} closer to counting in the session summaries.` : ""),
         el("div", { class: "actions" },
           el("button", { class: "btn btn-primary", type: "button", onclick: () => round(queue, chosen) }, `Check ${ROUND} more`),
-          el("a", { class: "btn", href: "#/check" }, chosen ? "Pick another species" : "Pick a species")));
+          el("a", { class: "btn", href: withFrom("#/check") }, chosen ? "Pick another species" : "Pick a species"),
+          el("a", { class: "btn", href: from || "#/species" }, from ? backLabel : "Done")));
     };
     show();
   }
