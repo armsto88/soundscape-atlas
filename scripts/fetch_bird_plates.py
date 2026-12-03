@@ -35,6 +35,32 @@ REPO = "arnegiacomo/fugleramme"
 DEFAULT_REF = "a7848e0d9e673a06c4465ec304b7ee3e5147281e"  # pinned so credits stay accurate (24 Nov 2026: +6 Australian birds)
 ART = "assets/artwork/classic"
 OWN_PLATES = Path(__file__).with_name("bird_plates.json")  # plates cut for this site
+MAMMAL_PLATES = Path(__file__).with_name("mammal_plates.json")  # mammals: all cut for this site
+OTHER_KINDS = ("mammals", "reptiles", "insects")  # art folders listed in manifest.json besides birds and frogs
+
+
+def write_mammal_credits(art: Path) -> int:
+    """<art>/mammals/CREDITS.md from scripts/mammal_plates.json (each plate whose file is there)."""
+    if not MAMMAL_PLATES.exists():
+        return 0
+    plates = {k: v for k, v in json.loads(MAMMAL_PLATES.read_text(encoding="utf-8")).items() if not k.startswith("_")}
+    out = art / "mammals"
+    rows = []
+    for scientific, entry in sorted(plates.items()):
+        key = re.sub(r"[^a-z0-9]+", "-", scientific.lower()).strip("-")
+        if (out / f"{key}.webp").exists():
+            note = f" ({entry['scan_note']})" if entry.get("scan_note") else ""
+            rows.append(f"| {key}.webp | {entry['name']} (*{scientific}*) | {entry['work']} | [link]({entry['scan']}){note} |")
+    if not rows:
+        return 0
+    lines = ["# Mammal plates", "",
+             "Cut for this site from public-domain scans, in the same style as the bird plates, with Fugleramme's",
+             "plate-review tools (`tools/platereview`), and shared under",
+             "[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). How each was cut is recorded in",
+             "`scripts/mammal_plates.json`.", "",
+             "| File | Species | Plate | Original scan |", "|---|---|---|---|", *rows]
+    (out / "CREDITS.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return len(rows)
 USER_AGENT = "soundscape-atlas-art/1.0"
 SOURCE_NAMES = {
     "gould": "John Gould and collaborators",
@@ -77,7 +103,8 @@ def main() -> int:
     birds = {}
     for site in data.get("sites", {}).values():
         for sp in site.get("species", []):
-            if sp.get("scientific") and "amphibia" not in (sp.get("group") or "").lower():
+            # birds only: frogs, mammals and the like have their own art folders
+            if sp.get("scientific") and (sp.get("group") or "aves").strip().lower() == "aves":
                 birds.setdefault(slug(sp["scientific"]), sp)
     if not birds:
         print("No species with scientific names in data.json; rebuild it with build_web_metadata.py first.", file=sys.stderr)
@@ -175,7 +202,9 @@ def main() -> int:
     index = {
         "birds": sorted(p.stem for p in out_dir.glob("*.webp")),
         "frogs": sorted(p.stem for p in (art / "frogs").glob("*.webp")),
+        **{kind: sorted(p.stem for p in (art / kind).glob("*.webp")) for kind in OTHER_KINDS if (art / kind).is_dir()},
     }
+    write_mammal_credits(art)
     (art / "manifest.json").write_text(json.dumps(index, indent=1) + "\n", encoding="utf-8")
     print(f"{len(found)} plates from Fugleramme, {len(own)} cut for this site, {len(missing)} birds without one; {art / 'manifest.json'} lists {len(index['birds'])} birds, {len(index['frogs'])} frogs")
     return 0

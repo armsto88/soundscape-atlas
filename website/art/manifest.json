@@ -68,6 +68,7 @@
   "philemon-corniculatus",
   "pitta-versicolor",
   "platycercus-elegans",
+  "podargus-ocellatus",
   "podargus-strigoides",
   "psophodes-olivaceus",
   "ptilinopus-regina",
@@ -99,5 +100,9 @@
   "limnodynastes-peronii",
   "limnodynastes-tasmaniensis",
   "mixophyes-fasciolatus"
+ ],
+ "mammals": [
+  "phascolarctos-cinereus",
+  "vulpes-vulpes"
  ]
 }

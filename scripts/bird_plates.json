@@ -9583,5 +9583,55 @@
     [1136, 1695]
    ]
   }
+ },
+ "Podargus ocellatus": {
+  "name": "Marbled Frogmouth",
+  "source": "gould",
+  "work": "John Gould, The Birds of Australia, vol. 2 (1848), plate \"Podargus plumiferus\" (Plumed Podargus, the southern form of the Marbled Frogmouth)",
+  "scan": "https://archive.org/details/birdsaustralia2goul/page/n21/mode/1up",
+  "scan_file": "https://archive.org/download/birdsaustralia2goul/page/n21.jpg",
+  "scan_note": "State Library of New South Wales copy, digitised by the Biodiversity Heritage Library; public domain",
+  "cut": "2026-12-02, Fugleramme plate-review tools at a7848e0 (plate.py cut, finish.py): seeded on the nearer bird; the pale sky wash counted as paper (paper_clean 185) so it drops away; the handwritten plate number and the page edges left outside the crop; the darkened right page edge removed as a strip, cut back only around the branch tip that nearly reaches it; the whole vignette kept (both birds, branch, leaves).",
+  "spec": {
+   "box": [300, 350, 4950, 7300],
+   "paper_min": 180,
+   "paper_clean": 185,
+   "seal": 4,
+   "balance": [240, 227, 211],
+   "seed": [880, 820],
+   "remove": [
+    [
+     [1550, 0],
+     [1606, 0],
+     [1606, 2400],
+     [1550, 2400],
+     [1550, 1020],
+     [1597, 1012],
+     [1597, 868],
+     [1550, 858]
+    ]
+   ],
+   "gaps": [
+    [516, 2119],
+    [1402, 325],
+    [845, 963],
+    [1051, 986],
+    [852, 995],
+    [1061, 1028],
+    [1018, 1029],
+    [1027, 1063],
+    [594, 1052],
+    [745, 1078],
+    [1121, 1280],
+    [1073, 1242],
+    [1036, 1308],
+    [959, 1314],
+    [953, 1399],
+    [755, 1401],
+    [811, 1449],
+    [830, 1593],
+    [590, 2155]
+   ]
+  }
  }
 }
