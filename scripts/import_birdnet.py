@@ -20,6 +20,13 @@ Importing results for a segment replaces that segment's detections; other
 segments are untouched. Detection IDs are stable, and review_status values
 you set by hand are kept for detections that are still present.
 
+Calls checked by ear and found right (birdnet_reviews.csv in the metadata
+folder, from review_birdnet.py) are kept whatever their score, as confirmed.
+With --confirmed-only, only those calls are taken from the results and added
+(or marked confirmed); nothing else changes. That is how calls from the
+all-groups run (birdnet_allgroups: mammals, insects, reptiles, no location
+filter) reach the site: only once Tom has heard them.
+
 Human and noise classes (human voice, engine, dog, aircraft, ...) are left out
 unless --keep-non-birds is given; animals such as frogs are kept. Segments
 with possible human voices (at 25% or more, whatever --min-confidence is) are
@@ -213,6 +220,9 @@ def main() -> int:
                              "they win over --group-min-confidence and --min-confidence, and 1.00 hides a species")
     parser.add_argument("--model", default="BirdNET", help='stored in the model column, e.g. "BirdNET 2.4"')
     parser.add_argument("--keep-non-birds", action="store_true", help="also import human, engine, dog, noise, ...")
+    parser.add_argument("--confirmed-only", action="store_true",
+                        help="only add the calls checked by ear and found right (birdnet_reviews.csv); "
+                             "replace nothing (for the all-groups results)")
     parser.add_argument("--dry-run", action="store_true", help="report only; write nothing")
     args = parser.parse_args()
 
@@ -234,6 +244,22 @@ def main() -> int:
 
     metadata_dir = require_metadata_dir(args.metadata_dir)
     detections_path = metadata_dir / "birdnet_detections.csv"
+    # calls Tom checked by ear and found right: kept whatever their score
+    by_ear: set = set()
+    reviews_path = metadata_dir / "birdnet_reviews.csv"
+    if reviews_path.exists():
+        _, review_rows = read_csv(reviews_path)
+        for r in review_rows:
+            if r.get("verdict") == "right" and r.get("kind") in ("sample", "find"):
+                tenths = int(round(float(r.get("start_sec") or 0) * 10))
+                for name in (r.get("scientific_name", ""), r.get("common_name", "")):
+                    if name.strip():
+                        by_ear.add((r["segment_id"], name.strip().lower(), tenths))
+
+    def heard_right(det) -> bool:
+        tenths = int(round(det.start * 10))
+        return any((det.segment_id, name.strip().lower(), tenths) in by_ear
+                   for name in (det.scientific, det.common) if name.strip())
     _, segment_rows = read_csv(metadata_dir / "segments.csv")
     header, existing_rows = read_csv(detections_path)
     segments = {row["segment_id"]: row for row in segment_rows}
@@ -299,12 +325,18 @@ def main() -> int:
             if name in NON_BIRD_CLASSES and not args.keep_non_birds:
                 stats["non_bird"] += 1
                 continue
+            confirmed = heard_right(det)
+            if args.confirmed_only and not confirmed:
+                stats["unconfirmed"] += 1
+                continue
             threshold = species_thresholds.get(species_key(det.common, det.scientific))
             if threshold is None:
                 threshold = group_thresholds.get(det.group.strip().lower(), args.min_confidence)
-            if det.confidence < threshold or threshold >= 1.0:
+            if not confirmed and (det.confidence < threshold or threshold >= 1.0):
                 stats["below_threshold"] += 1
                 continue
+            if confirmed and det.confidence < threshold:
+                stats["by_ear_below"] += 1
             length = segment_length(segments[det.segment_id])
             if det.start < 0 or (length is not None and det.start > length + 1):
                 stats["out_of_range"] += 1
@@ -345,6 +377,8 @@ def main() -> int:
                 or kept_review.get((segment_id, det.common.strip().lower(), tenths))
                 or ("", "unreviewed")
             )
+            if heard_right(det):
+                review = "confirmed"
             new_rows.append({
                 "detection_id": previous_id or detection_id(segment_id, det.start, key),
                 "segment_id": segment_id,
@@ -359,6 +393,27 @@ def main() -> int:
             })
             species_totals[det.common] += 1
 
+    if args.confirmed_only:
+        # add the confirmed calls; a call already there is only marked confirmed
+        imported_segments = set()
+        present = {}
+        for row in existing_rows:
+            tenths = int(round(float(row.get("start_sec") or 0) * 10))
+            for name in (row.get("scientific_name", ""), row.get("common_name", "")):
+                if name.strip():
+                    present[(row.get("segment_id", ""), name.strip().lower(), tenths)] = row
+        added = []
+        for row in new_rows:
+            tenths = int(round(float(row["start_sec"]) * 10))
+            old = present.get((row["segment_id"], row["scientific_name"].strip().lower(), tenths)) \
+                or present.get((row["segment_id"], row["common_name"].strip().lower(), tenths))
+            if old is None:
+                added.append(row)
+            elif old.get("review_status") != "confirmed":
+                old["review_status"] = "confirmed"
+                stats["marked_confirmed"] += 1
+        stats["added"] = len(added)
+        new_rows = added
     replaced = [row for row in existing_rows if row.get("segment_id") in imported_segments]
     untouched = [row for row in existing_rows if row.get("segment_id") not in imported_segments]
     output_rows = untouched + new_rows
@@ -374,6 +429,11 @@ def main() -> int:
     print(f"  dropped: {stats['below_threshold']} below {args.min_confidence:.0%} confidence{exceptions}, "
           f"{stats['non_bird']} non-bird, {stats['duplicates']} duplicate, {stats['out_of_range']} outside the segment, "
           f"{stats['nocall']} 'nocall' placeholder")
+    if by_ear:
+        print(f"  checked by ear: {stats['by_ear_below']} confirmed call(s) kept below the cut-off")
+    if args.confirmed_only:
+        print(f"  confirmed only: {stats['added']} call(s) added, {stats['marked_confirmed']} already there marked "
+              f"confirmed, {stats['unconfirmed']} unconfirmed left out")
     if species_totals:
         top = ", ".join(f"{name} ({count})" for name, count in species_totals.most_common(8))
         print(f"  most detected: {top}")
@@ -383,7 +443,7 @@ def main() -> int:
         print("    (run BirdNET on the working WAVs from ingest_recordings.py, which are named by segment ID)")
     for path, problem in unsupported:
         print(f"  skipped {path.name}: {problem}")
-    if human_voice:
+    if human_voice and not args.confirmed_only:
         print(f"\nPossible human voices in {len(human_voice)} segment(s); listen before publishing them:")
         for segment_id, confidence in sorted(human_voice.items(), key=lambda item: -item[1])[:20]:
             published = segments.get(segment_id, {}).get("published", "").strip().lower() == "true"

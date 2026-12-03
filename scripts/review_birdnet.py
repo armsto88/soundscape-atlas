@@ -497,7 +497,21 @@ def cmd_serve(args) -> int:
         here = Path(__file__).resolve().parent
         skip = frozenset(names_in(here / "sensitive_species.csv") | names_in(here / "out_of_range_species.csv"))
         print(f"Published only: {len(allowed)} published hours; {len(skip)} sensitive or out-of-range names left out.")
-    if args.finds:
+    if args.recheck:
+        # clips already checked, back on the page with their marks, to listen again (a new mark replaces the old)
+        wanted = {name.strip().lower() for name in args.recheck}
+        _, review_rows = read_csv(metadata_dir / REVIEWS)
+        items = []
+        for r in review_rows:
+            if r["kind"] not in ("sample", "find") or r["segment_id"] not in segments or not (
+                    r["common_name"].strip().lower() in wanted or r["scientific_name"].strip().lower() in wanted):
+                continue
+            det = {"segment_id": r["segment_id"], "common": r["common_name"], "scientific": r["scientific_name"],
+                   "start": float(r["start_sec"]), "end": float(r["end_sec"]), "confidence": float(r["confidence"] or 0),
+                   "group": r.get("taxon_group", "")}
+            items.append(make_item(r["kind"], det, segments, sites, note=f"checked before: {r['verdict']}"))
+        print(f"Recheck: {len(items)} clip(s) checked before.")
+    elif args.finds:
         # only finds: from the all-groups results (or --results)
         found_in = [Path(p).expanduser() for p in args.results] or [args.archive_root / "birdnet_allgroups"]
         items = find_items(found_in, metadata_dir, segments, sites, args.min_likely, args.find_min_best, args.per_find,
@@ -878,6 +892,9 @@ def main() -> int:
     serve.add_argument("--find-min-best", type=float, default=0.5,
                        help="finds: a call at least this sure (default 0.5; mammals and reptiles any)")
     serve.add_argument("--per-find", type=int, default=3, help="finds: clips per species and place (default 3)")
+    serve.add_argument("--recheck", action="append", default=[], metavar="SPECIES",
+                       help="only the clips of this species already checked, with their marks, to listen again; "
+                            "repeatable")
     serve.add_argument("--all-audio", action="store_true",
                        help="finds with --species: unpublished hours too (for Tom's own checks)")
     serve.add_argument("--interesting", action="store_true",

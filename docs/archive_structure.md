@@ -118,6 +118,21 @@ uses the same pattern for the recording's start.
      can listen before publishing them.
    - Re-importing a segment replaces its detections. Detection IDs stay the
      same, and `review_status` values you set by hand are kept.
+   - Calls checked by ear and found right (`birdnet_reviews.csv`) are kept
+     whatever their score. `--confirmed-only` takes only those from the
+     results and adds them, replacing nothing: that is how calls from the
+     all-groups run (`birdnet_allgroups/`: mammals, insects, reptiles, no
+     location filter) reach the site, once checked:
+
+     ```
+     python3 scripts/import_birdnet.py --results <archive-root>/birdnet_allgroups \
+         --model "BirdNET+ V3.0.1" --confirmed-only
+     ```
+   - Interesting finds to check by ear (mammals and reptiles, sensitive
+     species, `scripts/watch_species.csv`) in the published audio:
+     `review_birdnet.py serve --finds --interesting --per-find 2`; one species
+     everywhere: `--finds --species "Sooty Owl" --all-audio`; clips checked
+     before, to listen again: `--recheck "Marbled Frogmouth"`.
 3. Check the detections by ear with `scripts/review_birdnet.py serve` (a page
    on http://127.0.0.1:8765, this computer only; marks are saved in
    `birdnet_reviews.csv` in the metadata folder):
