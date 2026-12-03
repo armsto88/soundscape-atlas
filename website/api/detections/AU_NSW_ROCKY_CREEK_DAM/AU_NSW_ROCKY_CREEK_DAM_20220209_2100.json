@@ -42,7 +42,7 @@
     {"detection_id":"AU_NSW_ROCKY_CREEK_DAM_20220209_2100_30780_fde96a","common_name":"Eastern Dwarf Tree Frog","scientific_name":"Drymomantis fallax","group":"Amphibia","start_sec":3078.0,"end_sec":3129.0,"confidence":"0.9184","n":15,"model":"BirdNET+ V3.0.1","review_status":"unreviewed"},
     {"detection_id":"AU_NSW_ROCKY_CREEK_DAM_20220209_2100_31350_fde96a","common_name":"Eastern Dwarf Tree Frog","scientific_name":"Drymomantis fallax","group":"Amphibia","start_sec":3135.0,"end_sec":3225.0,"confidence":"0.8429","n":25,"model":"BirdNET+ V3.0.1","review_status":"unreviewed"},
     {"detection_id":"AU_NSW_ROCKY_CREEK_DAM_20220209_2100_31590_ccb4a4","common_name":"Masked Lapwing","scientific_name":"Vanellus miles","group":"Aves","start_sec":3159.0,"end_sec":3162.0,"confidence":"0.8674","n":1,"model":"BirdNET+ V3.0.1","review_status":"unreviewed"},
-    {"detection_id":"AU_NSW_ROCKY_CREEK_DAM_20220209_2100_32310_fde96a","common_name":"Eastern Dwarf Tree Frog","scientific_name":"Drymomantis fallax","group":"Amphibia","start_sec":3231.0,"end_sec":3450.0,"confidence":"0.9335","n":63,"model":"BirdNET+ V3.0.1","review_status":"unreviewed"},
+    {"detection_id":"AU_NSW_ROCKY_CREEK_DAM_20220209_2100_32310_fde96a","common_name":"Eastern Dwarf Tree Frog","scientific_name":"Drymomantis fallax","group":"Amphibia","start_sec":3231.0,"end_sec":3450.0,"confidence":"0.9335","n":63,"model":"BirdNET+ V3.0.1","review_status":"confirmed"},
     {"detection_id":"AU_NSW_ROCKY_CREEK_DAM_20220209_2100_34560_fde96a","common_name":"Eastern Dwarf Tree Frog","scientific_name":"Drymomantis fallax","group":"Amphibia","start_sec":3456.0,"end_sec":3600.0,"confidence":"0.8795","n":40,"model":"BirdNET+ V3.0.1","review_status":"unreviewed"}
   ]
 }
