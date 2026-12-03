@@ -431,6 +431,14 @@ def encode_audio(path: Path, start: float, length: float, gain: float, out: Path
          "-c:a", "aac", "-b:a", "192k", "-ar", "48000", str(out)])
 
 
+def support_of(site: dict) -> Tuple[str, str]:
+    """The place's 'Care for this place' group: name and url (data.json nests them under 'support')."""
+    support = site.get("support") or {}
+    name = support.get("name") or site.get("support_name") or ""
+    url = support.get("url") or site.get("support_url") or ""
+    return name, url
+
+
 def check_voices(archive_root: Optional[Path], segment: dict, clip_start: float, length: float) -> Optional[List[str]]:
     """Possible human voices in the clip from the raw BirdNET output, or None when it can't be read."""
     if archive_root is None:
@@ -627,9 +635,10 @@ def caption(site: dict, moment: datetime, kind: str, weather: str, heard: List[s
         words = weather.replace(" · ", ", ")
         body += " " + words[0].upper() + words[1:] + "."
     support = ""
-    if site.get("support_name"):
-        url = re.sub(r"^https?://(www\.)?", "", site.get("support_url", "")).rstrip("/")
-        support = f"Care for this place: {site['support_name']} [@handle]{', ' + url if url else ''}"
+    name, url = support_of(site)
+    if name:
+        url = re.sub(r"^https?://(www\.)?", "", url).rstrip("/")
+        support = f"Care for this place: {name} [@handle]{', ' + url if url else ''}"
     artists, sources, plated = [], [], set()
     for p in shown:
         c = credits.get(p.get("plate_key") or "")
@@ -839,7 +848,7 @@ def main() -> int:
                     "span": fmt_span(first_start, last_end),
                     "stats": [[hours_text, f"of sound, {session_word}" if session_word == "dusk till dawn" else "of sound"],
                               [str(len(counted)), f"{what} identified"]],
-                    "note": note, "support": site.get("support_name") or None},
+                    "note": note, "support": support_of(site)[0] or None},
         }
 
         chrome = Chrome(chrome_binary)  # before the server's thread starts (it forks)
