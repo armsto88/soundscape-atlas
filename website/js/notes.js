@@ -14,7 +14,7 @@
 // The session's detection files load when its notes scroll into view.
 
 import { el, fmtClock, plural, info, HOUR, MINUTE, isPhone } from "./util.js";
-import { loadDetections, segmentAt, chorusPeak, ACTIVITY_BIN_SEC } from "./data.js";
+import { loadDetections, segmentAt, chorusPeak, ACTIVITY_BIN_SEC, OTHER_KINDS, KIND_PLURAL } from "./data.js";
 import { loadWeather, sessionWeather } from "./weather.js";
 
 const SURE = 0.7;
@@ -69,7 +69,7 @@ async function sessionNotes(session) {
   // first bird of the morning
   if (sunrise) {
     const nightSpecies = new Set(calls.filter((c) => inNight(c.moment)).map((c) => c.common_name));
-    const first = calls.find((c) => !c.frog && !nightSpecies.has(c.common_name) && c.moment >= sunrise - 90 * MINUTE && c.moment <= sunrise + HOUR);
+    const first = calls.find((c) => c.kind === "bird" && !nightSpecies.has(c.common_name) && c.moment >= sunrise - 90 * MINUTE && c.moment <= sunrise + HOUR);
     if (first) notes.lines.push({ label: "First bird of the morning", items: [{ text: first.common_name, moment: first.moment }] });
   }
 
@@ -110,10 +110,16 @@ async function sessionNotes(session) {
     for (const c of list) m.set(c.common_name, (m.get(c.common_name) || 0) + c.n);
     return [...m.entries()].sort((a, b) => b[1] - a[1]).map(([name]) => name);
   };
-  const birds = tally(calls.filter((c) => !c.frog));
+  const birds = tally(calls.filter((c) => c.kind === "bird"));
   if (birds.length) notes.lines.push({ label: "Most heard", items: birds.slice(0, 3).map((text) => ({ text })) });
   const frogs = tally(calls.filter((c) => c.frog));
   if (frogs.length) notes.lines.push({ label: frogs.length === 1 ? "Frog" : "Frogs", items: frogs.slice(0, 4).map((text) => ({ text })) });
+  // mammals and the like: only ever there once checked by ear
+  for (const kind of OTHER_KINDS) {
+    const found = tally(calls.filter((c) => c.kind === kind));
+    const word = found.length === 1 ? kind : KIND_PLURAL[kind];
+    if (found.length) notes.lines.push({ label: word[0].toUpperCase() + word.slice(1), items: found.slice(0, 4).map((text) => ({ text })) });
+  }
 
   // play from a few seconds before each moment
   for (const line of notes.lines) {

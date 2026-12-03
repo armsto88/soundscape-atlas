@@ -63,7 +63,7 @@ export function renderSessionSummary(session, { onPlay }) {
   const counting = m.heard.filter((h) => h.sp.counting);
   const waiting = m.heard.filter((h) => !h.sp.counting);
   const tally = m.heard.filter((h) => h.sp.counting || session.heard.get(h.sp)?.checked);
-  const frogs = tally.filter((h) => h.sp.frog).length;
+  const kinds = ["bird", "frog", "mammal", "reptile", "insect"].map((k) => [k, tally.filter((h) => h.sp.kind === k).length]).filter(([, n]) => n);
 
   const line = ready
     ? `${plural(tally.length, "species", "species")} · counted from checked species`
@@ -91,7 +91,7 @@ export function renderSessionSummary(session, { onPlay }) {
   const rise = session.sunrises.find((t) => t > session.start && t < session.end) || null;
   const birdsBySpan = new Map();
   for (const h of counting) {
-    if (h.sp.frog) continue;
+    if (h.sp.kind !== "bird") continue;
     for (const t of h.spans) birdsBySpan.set(t, (birdsBySpan.get(t) || 0) + 1);
   }
   let busiest = null;
@@ -100,7 +100,7 @@ export function renderSessionSummary(session, { onPlay }) {
   const firstSong = el("div", {});
   const tile = (big, label, small) => el("div", { class: "sum-tile" }, el("b", {}, big), el("span", {}, label), small ? el("small", {}, small) : null);
   const tiles = el("div", { class: "sum-tiles" },
-    tile(String(tally.length), "species", frogs ? `${plural(tally.length - frogs, "bird")}, ${plural(frogs, "frog")}` : "all birds"),
+    tile(String(tally.length), "species", kinds.length === 1 && kinds[0][0] === "bird" ? "all birds" : kinds.map(([k, n]) => plural(n, k)).join(", ")),
     rise ? el("div", { class: "sum-tile" }, el("b", {}, fmtClock(rise)), el("span", {}, "sunrise"), firstSong) : null,
     busiest ? tile(fmtClock(busiest.t), "busiest", `${plural(busiest.n, "bird species", "bird species")} in 5 min`) : null);
 
@@ -204,7 +204,7 @@ export function renderSessionSummary(session, { onPlay }) {
 async function dawnOrder(session, rise, counting) {
   const from = rise - DAWN_BEFORE;
   const to = rise + DAWN_AFTER;
-  const birds = new Map(counting.filter((h) => !h.sp.frog).map((h) => [h.sp.name, h]));
+  const birds = new Map(counting.filter((h) => h.sp.kind === "bird").map((h) => [h.sp.name, h]));
   const night = [...birds.values()].filter((h) => [...h.spans].some((t) => t >= from - NIGHT && t < from - BIN)).map((h) => h.sp);
   const hours = session.segments.filter((seg) => seg.end > from && seg.start < to);
   const lists = await Promise.all(hours.map((seg) => loadDetections(seg).then((list) => ({ seg, list }))));

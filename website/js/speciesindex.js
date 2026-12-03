@@ -8,7 +8,7 @@
 // with All · Birds · Frogs beside the field.
 
 import { el, plural, isPhone } from "./util.js";
-import { speciesPlaces, findSpecies } from "./data.js";
+import { speciesPlaces, findSpecies, OTHER_KINDS, KIND_PLURAL } from "./data.js";
 import { speciesThumb } from "./species.js";
 
 const ICON_FIND = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>';
@@ -39,14 +39,18 @@ export function renderSpeciesIndex(main, model) {
     el("small", {}, meta(e))));
   const listOf = (list) => (wide ? el("ul", { class: "sp-grid" }, list.map(card)) : el("ul", { class: "sp-rows" }, list.map(row)));
 
-  const birds = entries.filter((e) => !e.sp.frog);
-  const frogs = entries.filter((e) => e.sp.frog);
-  let group = "all"; // wide screens: all, birds or frogs
-  const shows = (e) => group === "all" || (group === "frogs") === Boolean(e.sp.frog);
+  const birds = entries.filter((e) => e.sp.kind === "bird");
+  const frogs = entries.filter((e) => e.sp.kind === "frog");
+  const others = OTHER_KINDS.map((kind) => [kind, entries.filter((e) => e.sp.kind === kind)]).filter(([, list]) => list.length);
+  let group = "all"; // wide screens: all, birds, frogs or another kind ("mammals")
+  const shows = (e) => group === "all" || KIND_PLURAL[e.sp.kind] === group;
+  const title = (kind) => KIND_PLURAL[kind][0].toUpperCase() + KIND_PLURAL[kind].slice(1);
   const list = el("div", { class: "sp-list" });
-  const showAll = () => list.replaceChildren(
-    birds.length && group !== "frogs" ? el("section", {}, el("h2", { class: "row-label" }, "Birds"), listOf(birds)) : null,
-    frogs.length && group !== "birds" ? el("section", {}, el("h2", { class: "row-label" }, "Frogs"), listOf(frogs)) : null);
+  const showAll = () => list.replaceChildren(...[
+    birds.length && (group === "all" || group === "birds") ? el("section", {}, el("h2", { class: "row-label" }, "Birds"), listOf(birds)) : null,
+    frogs.length && (group === "all" || group === "frogs") ? el("section", {}, el("h2", { class: "row-label" }, "Frogs"), listOf(frogs)) : null,
+    ...others.map(([kind, list]) => (group === "all" || group === KIND_PLURAL[kind] ? el("section", {}, el("h2", { class: "row-label" }, title(kind)), listOf(list)) : null)),
+  ].filter(Boolean)); // the DOM's replaceChildren takes nodes only: no lists, no nulls
 
   const input = el("input", {
     class: "find-input", id: "species-find", type: "search", placeholder: "Find a bird or frog",
@@ -61,7 +65,7 @@ export function renderSpeciesIndex(main, model) {
     },
   });
   const filter = wide && birds.length > 0 && frogs.length > 0 ? el("div", { class: "seg-group sp-filter", role: "group", "aria-label": "Show" },
-    [["all", "All"], ["birds", "Birds"], ["frogs", "Frogs"]].map(([key, label]) => el("button", {
+    [["all", "All"], ["birds", "Birds"], ["frogs", "Frogs"], ...others.map(([kind]) => [KIND_PLURAL[kind], title(kind)])].map(([key, label]) => el("button", {
       class: `seg-btn${key === group ? " active" : ""}`, type: "button", "aria-pressed": String(key === group), "data-group": key,
       onclick: () => {
         group = key;
@@ -75,7 +79,7 @@ export function renderSpeciesIndex(main, model) {
   showAll();
   main.append(el("article", { class: `page species-index${wide ? " wide" : ""}` },
     el("h1", {}, "Species"),
-    el("p", { class: "muted" }, `${plural(birds.length, "bird")} and ${plural(frogs.length, "frog")} heard so far. Pick one to see where. `,
+    el("p", { class: "muted" }, `${[plural(birds.length, "bird"), plural(frogs.length, "frog"), ...others.map(([kind, list]) => plural(list.length, kind))].join(", ").replace(/, ([^,]*)$/, " and $1")} heard so far. Pick one to see where. `,
       "BirdNET names them and can be wrong: ", el("a", { href: "#/check?from=%23%2Fspecies" }, "help check them"), "."),
     el("div", { class: "sp-tools" }, el("div", { class: "find species-find" }, el("span", { class: "find-icon", html: ICON_FIND }), input), filter),
     list));

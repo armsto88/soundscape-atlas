@@ -4,6 +4,7 @@
 // its species.
 
 import { el, plural, info, isPhone } from "./util.js";
+import { OTHER_KINDS, KIND_PLURAL } from "./data.js";
 
 const SHOW_FIRST = 12;
 const ICON_ENLARGE = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M10.5 8v5M8 10.5h5"/></svg>';
@@ -38,7 +39,7 @@ function tile(sp, total, opts, enlarge) {
   const body = [
     ring,
     el("b", {}, sp.name, sp.checked ? el("i", { class: "tick", role: "img", "aria-label": "checked by ear" }, " ✓") : null),
-    el("span", { class: "tile-share" }, `${pctText} of ${sp.frog ? "frog " : ""}calls`), // phones: the ring says it
+    el("span", { class: "tile-share" }, `${pctText} of ${sp.kind && sp.kind !== "bird" ? `${sp.kind} ` : ""}calls`), // phones: the ring says it
   ];
   const target = opts.onPick && opts.find ? opts.find(sp) : null;
   // Phones: one press on a plate opens it large, with what can be done with the
@@ -117,10 +118,17 @@ export function renderSpecies(site, opts = {}) {
     el("h2", {}, "Heard here", help.button), help.panel,
     site.birds.length ? grid(site.birds, opts, enlarge) : null,
     site.frogs.length ? [el("h3", { class: "row-label" }, "Frogs heard here"), grid(site.frogs, opts, enlarge)] : null,
+    // mammals and the like, each kind in its own row (they come only once checked by ear)
+    OTHER_KINDS.map((kind) => {
+      const list = (site.others || []).filter((s) => s.kind === kind);
+      return list.length ? [el("h3", { class: "row-label" }, `${KIND_PLURAL[kind][0].toUpperCase()}${KIND_PLURAL[kind].slice(1)} heard here`), grid(list, opts, enlarge)] : null;
+    }),
     dialog,
     el("p", { class: "credit" },
       "Bird plates: hand-cut 1800s plates by Gould and others, from ",
       el("a", { href: "https://github.com/arnegiacomo/fugleramme" }, "Fugleramme"), " or cut for this site in the same way (CC BY-SA 4.0, ", el("a", { href: "art/birds/CREDITS.md" }, "credits"), "). ",
       "Frogs: watercolour illustrations made for this site (", el("a", { href: "art/frogs/CREDITS.md" }, "credits"), "). ",
+      (site.others || []).some((s) => s.kind === "mammal" && s.image)
+        ? ["Mammals: 1800s plates by Gould and others, cut for this site in the same way (CC BY-SA 4.0, ", el("a", { href: "art/mammals/CREDITS.md" }, "credits"), "). "] : null,
       birdsWithPlates < site.birds.length ? `${plural(site.birds.length - birdsWithPlates, "bird")} still without a plate.` : ""));
 }

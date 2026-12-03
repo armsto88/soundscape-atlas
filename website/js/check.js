@@ -189,7 +189,7 @@ export function renderCheck(main, model, params) {
     const intro = [
       el("h1", {}, "Help check the species"),
       el("p", {}, "BirdNET, the program that names the birds and frogs in these recordings, is often right but not always. Listen to short clips and say whether it named the species correctly. Your answers decide which species the atlas can count on."),
-      el("p", { class: "muted" }, "BirdNET's score is hidden, so it doesn't sway you. Now and then a clip Tom has already checked comes up; that is how we know whose answers to trust. Afterwards you see what he heard."),
+      el("p", { class: "muted" }, "BirdNET's score is hidden, so it doesn't sway you. Now and then a clip we've already listened to comes up, which helps us weigh the answers. After those, you see what we heard."),
     ];
     if (!user) {
       fill(backLink(), ...intro, el("p", {}, "Checking needs an account, so answers can be told apart."),
@@ -290,13 +290,15 @@ export function renderCheck(main, model, params) {
         if (result.key) return feedback(species, verdict, result.key);
         next();
       };
-      // after one of Tom's clips: what he heard
+      // after a clip from the answer key: what we heard, gently
       const feedback = (species, verdict, key) => {
         const agree = verdict === key;
         answers.replaceChildren(
           el("p", { class: `check-key ${verdict === "unsure" ? "" : agree ? "agree" : "differ"}` },
-            el("b", {}, key === "right" ? `Tom checked this one: it is ${aOrAn(species.name)} ${species.name}.` : `Tom checked this one: it isn't ${aOrAn(species.name)} ${species.name}.`),
-            " ", verdict === "unsure" ? "Listen again to hear it." : agree ? "You heard it the same way." : "You heard it differently; listen again?"),
+            el("b", {}, agree
+              ? (key === "right" ? `We heard ${aOrAn(species.name)} ${species.name} here too.` : `We didn't hear ${aOrAn(species.name)} ${species.name} here either.`)
+              : (key === "right" ? `We think this one is ${aOrAn(species.name)} ${species.name}.` : `We don't think this one is ${aOrAn(species.name)} ${species.name}.`)),
+            " ", agree ? "Thank you!" : verdict === "unsure" ? "Play it again to hear it." : "These can be tricky; play it again if you like."),
           el("div", { class: "actions" },
             el("button", { class: "btn btn-primary", type: "button", onclick: next }, "Next clip")));
         answers.querySelector(".btn-primary").focus();

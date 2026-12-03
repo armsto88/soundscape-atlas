@@ -22,16 +22,23 @@ function fallbackArea(site) {
 
 export const isFrog = (group) => /amphibia/i.test(String(group || ""));
 
+// What kind of animal a BirdNET taxon group is. Mammals, insects and reptiles reach
+// the site only once checked by ear (import_birdnet.py --confirmed-only).
+const KINDS = { aves: "bird", amphibia: "frog", mammalia: "mammal", insecta: "insect", reptilia: "reptile" };
+export const kindOf = (group) => KINDS[String(group || "").trim().toLowerCase()] || "bird";
+export const KIND_PLURAL = { bird: "birds", frog: "frogs", mammal: "mammals", insect: "insects", reptile: "reptiles" };
+export const OTHER_KINDS = ["mammal", "reptile", "insect"]; // after birds and frogs, in this order
+
 // The species search lists a species at a place once BirdNET found at least this
 // many of its calls there, or one was checked by ear: a single stray detection
 // is not "heard here".
 export const MIN_CALLS = 3;
 
-function plateFor(scientific, frog, birdArt, frogArt) {
+// art/<kinds>/<scientific-name>.webp, listed in art/manifest.json by kind
+function plateFor(scientific, kind, art) {
   const key = slug(scientific);
-  if (!key) return "";
-  if (frog) return frogArt.has(key) ? `art/frogs/${key}.webp` : "";
-  return birdArt.has(key) ? `art/birds/${key}.webp` : "";
+  const dir = KIND_PLURAL[kind];
+  return key && art[dir]?.has(key) ? `art/${dir}/${key}.webp` : "";
 }
 
 export async function loadModel(url = "api/data.json") {
@@ -44,22 +51,23 @@ export async function loadModel(url = "api/data.json") {
 }
 
 export function buildModel(raw, art = {}) {
-  const birdArt = new Set(art.birds || []);
-  const frogArt = new Set(art.frogs || []);
+  const artSets = Object.fromEntries(Object.values(KIND_PLURAL).map((dir) => [dir, new Set(art[dir] || [])]));
 
   // Every species heard in a published hour; older indexes list names only.
   const allSpecies = (raw.species || []).map((entry, id) => {
     const info = typeof entry === "string" ? { name: entry } : entry || {};
     const scientific = String(info.scientific || "");
-    const frog = isFrog(info.group);
+    const kind = kindOf(info.group);
+    const frog = kind === "frog";
     return {
       id,
       name: String(info.name || ""),
       scientific,
       group: info.group || "",
       frog,
+      kind,
       key: slug(scientific) || slug(info.name),
-      image: plateFor(scientific, frog, birdArt, frogArt),
+      image: plateFor(scientific, kind, artSets),
       counting: Boolean(info.counting), // has its own cut-off from the checks: counts in session summaries
       areaOnlyIn: new Set(info.area_only_in || []),
       places: new Map(), // site -> its calls there (see placeHeard)
@@ -144,9 +152,10 @@ export function buildModel(raw, art = {}) {
     site.heard = placeHeard(site);
     site.hours = site.segments.length;
     site.detections = site.segments.reduce((n, s) => n + s.detection_count, 0);
-    site.species = siteSpecies(site, birdArt, frogArt);
-    site.birds = site.species.filter((s) => !s.frog);
-    site.frogs = site.species.filter((s) => s.frog);
+    site.species = siteSpecies(site, artSets);
+    site.birds = site.species.filter((s) => s.kind === "bird");
+    site.frogs = site.species.filter((s) => s.kind === "frog");
+    site.others = site.species.filter((s) => OTHER_KINDS.includes(s.kind)); // mammals and the like
     // One scale per place, so its sessions can be compared by eye.
     site.maxRate = Math.max(1, ...site.segments.flatMap((s) => s.activity));
   }
@@ -313,7 +322,7 @@ function buildTree(sites) {
   return [...countries.values()].sort(byName).map(finish);
 }
 
-function siteSpecies(site, birdArt, frogArt) {
+function siteSpecies(site, artSets) {
   let list;
   if (site.speciesRaw) {
     list = site.speciesRaw.map((sp) => ({ name: sp.name, scientific: sp.scientific || "", group: sp.group || "", calls: Number(sp.calls) || 0, hours: Number(sp.hours) || 0, checked: Boolean(sp.checked) }));
@@ -332,9 +341,10 @@ function siteSpecies(site, birdArt, frogArt) {
     list = [...map.values()];
   }
   for (const sp of list) {
-    sp.frog = isFrog(sp.group);
+    sp.kind = kindOf(sp.group);
+    sp.frog = sp.kind === "frog";
     sp.key = slug(sp.scientific);
-    sp.image = sp.key && (sp.frog ? frogArt.has(sp.key) && `art/frogs/${sp.key}.webp` : birdArt.has(sp.key) && `art/birds/${sp.key}.webp`) || "";
+    sp.image = plateFor(sp.scientific, sp.kind, artSets);
   }
   return list.sort((a, b) => b.calls - a.calls || a.name.localeCompare(b.name));
 }
@@ -485,6 +495,7 @@ export function loadDetections(seg) {
             n: Number(d.n) || 1,
             checked: d.review_status === "confirmed",
             frog: isFrog(d.group),
+            kind: kindOf(d.group),
           }))
           .filter((d) => Number.isFinite(d.start_sec));
         return seg.detections;

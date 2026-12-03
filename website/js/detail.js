@@ -249,7 +249,7 @@ export function createDetail(ctx, { onSelect, onCommentTime, focusName = () => n
     const visible = detections.filter((d) => !confidentOnly.checked || d.checked || d.confidence >= CONFIDENT);
     const counts = new Map();
     for (const d of visible) {
-      const e = counts.get(d.common_name) || { name: d.common_name, calls: 0, bouts: 0, checked: 0, frog: d.frog, best: 0 };
+      const e = counts.get(d.common_name) || { name: d.common_name, calls: 0, bouts: 0, checked: 0, frog: d.frog, kind: d.kind, best: 0 };
       e.calls += d.n;
       e.bouts += 1;
       if (d.checked) e.checked += 1;
@@ -281,7 +281,7 @@ export function createDetail(ctx, { onSelect, onCommentTime, focusName = () => n
     const laneOf = new Map(named.map((s, i) => [s.name, i]));
     const others = ranked.filter((s) => !shownNames.has(s.name));
     tl.classList.toggle("expanded", many && expanded);
-    const rows = named.map((s) => ({ label: s.name, frog: s.frog, calls: s.calls, name: s.name }));
+    const rows = named.map((s) => ({ label: s.name, kind: s.kind, calls: s.calls, name: s.name }));
     if (others.length) rows.push({ label: `+ ${plural(others.length, "more species", "more species")}`, calls: others.reduce((n, s) => n + s.calls, 0), fold: true });
     else if (many) rows.push({ label: "Show fewer", collapse: true });
     for (const row of rows) {
@@ -292,7 +292,7 @@ export function createDetail(ctx, { onSelect, onCommentTime, focusName = () => n
         "data-name": row.name || null,
         "aria-expanded": toggle ? String(Boolean(row.collapse)) : null,
         onclick: () => (toggle ? setExpanded(Boolean(row.fold)) : setFocus(row.name)),
-      }, el("span", {}, row.label, row.frog ? el("small", {}, "frog") : null), row.calls != null ? el("b", {}, fmtInt(row.calls)) : null));
+      }, el("span", {}, row.label, row.kind && row.kind !== "bird" ? el("small", {}, row.kind) : null), row.calls != null ? el("b", {}, fmtInt(row.calls)) : null));
       // on phones the name column is hidden and each lane carries its name as a caption
       lanesRight.append(el("div", { class: "lane-track" },
         el("button", {
@@ -305,7 +305,7 @@ export function createDetail(ctx, { onSelect, onCommentTime, focusName = () => n
             if (toggle) setExpanded(Boolean(row.fold));
             else setFocus(row.name);
           },
-        }, row.label, row.frog ? " (frog)" : "", row.calls != null ? el("b", {}, ` ${fmtInt(row.calls)}`) : null)));
+        }, row.label, row.kind && row.kind !== "bird" ? ` (${row.kind})` : "", row.calls != null ? el("b", {}, ` ${fmtInt(row.calls)}`) : null)));
     }
     const tracks = lanesRight.children;
     const duration = seg.durationSec;
@@ -314,7 +314,7 @@ export function createDetail(ctx, { onSelect, onCommentTime, focusName = () => n
       if (!track) continue;
       const start = clamp(d.start_sec, 0, duration);
       const end = clamp(Number.isFinite(d.end_sec) ? d.end_sec : start + 3, start, duration);
-      const label = `${d.common_name}${d.frog ? " (frog)" : ""} · ${fmtTime(start)}${end - start > 3.5 ? `–${fmtTime(end)}` : ""} · ${d.n > 1 ? `${d.n} calls, best ` : ""}${Math.round(d.confidence * 100)}% · ${d.checked ? "checked by ear" : "BirdNET, not checked"}`;
+      const label = `${d.common_name}${d.kind && d.kind !== "bird" ? ` (${d.kind})` : ""} · ${fmtTime(start)}${end - start > 3.5 ? `–${fmtTime(end)}` : ""} · ${d.n > 1 ? `${d.n} calls, best ` : ""}${Math.round(d.confidence * 100)}% · ${d.checked ? "checked by ear" : "BirdNET, not checked"}`;
       track.append(el("button", {
         class: `mark${d.checked ? " checked" : ""}${focus === d.common_name ? " focus" : ""}`,
         type: "button",
@@ -340,7 +340,7 @@ export function createDetail(ctx, { onSelect, onCommentTime, focusName = () => n
     }
     for (const s of ranked) {
       speciesList.append(el("li", {}, el("button", { class: `species-row${focus === s.name ? " focus" : ""}`, type: "button", onclick: () => setFocus(s.name) },
-        el("span", {}, s.name, s.frog ? el("small", {}, " frog") : null, s.checked ? el("i", { class: "tick", role: "img", "aria-label": "checked by ear" }, " ✓") : null),
+        el("span", {}, s.name, s.kind && s.kind !== "bird" ? el("small", {}, ` ${s.kind}`) : null, s.checked ? el("i", { class: "tick", role: "img", "aria-label": "checked by ear" }, " ✓") : null),
         el("span", { class: "species-count" }, fmtInt(s.calls)))));
     }
     sub.textContent = subText(ranked.length);
