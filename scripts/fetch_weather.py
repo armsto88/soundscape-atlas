@@ -10,8 +10,11 @@ session next to data.json:
 
 The place's coordinates are rounded to 0.1 degree (about 10 km) before they
 are sent, so exact locations never leave this machine; the grid is coarser
-than that anyway. Answers are cached in .cache/weather/ (ignored by git), so
-rebuilding the data asks again only for new sessions.
+than that anyway. The place's published elevation goes with them, so the
+temperatures are corrected for the right height (a rounded point can land on
+quite different ground). Answers are cached in .cache/weather/ (ignored by
+git), except ones with missing hours, so rebuilding the data asks again only
+for new sessions.
 
     python3 scripts/fetch_weather.py --data website/api/data.json
     python3 scripts/fetch_weather.py --data .preview/api/data.json
@@ -30,6 +33,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Optional
 
 REPO = Path(__file__).resolve().parent.parent
 CACHE = REPO / ".cache" / "weather"
@@ -38,22 +42,32 @@ FIELDS = ["temperature_2m", "precipitation", "cloud_cover", "wind_speed_10m", "r
 USER_AGENT = "soundscape-atlas/1.0 (weather for recording sessions)"
 
 
-def fetch(lat: float, lon: float, start: str, end: str, timezone: str) -> dict:
+def fetch(lat: float, lon: float, start: str, end: str, timezone: str, elevation: Optional[float] = None) -> dict:
     key = f"{lat:.1f}_{lon:.1f}_{start}_{end}_{timezone.replace('/', '-')}"
+    if elevation is not None:
+        key += f"_{elevation:.0f}m"
     cached = CACHE / f"{key}.json"
     if cached.is_file():
         return json.loads(cached.read_text(encoding="utf-8"))
-    query = urllib.parse.urlencode({
+    params = {
         "latitude": f"{lat:.1f}", "longitude": f"{lon:.1f}", "start_date": start, "end_date": end,
         "hourly": ",".join(FIELDS), "timezone": timezone,
-    })
+    }
+    if elevation is not None:
+        # without it Open-Meteo takes the height of the rounded point, which can be
+        # far off (the Aghroud hills, 408 m, round to a point on the coast at 0 m)
+        params["elevation"] = f"{elevation:.0f}"
+    query = urllib.parse.urlencode(params)
     request = urllib.request.Request(f"{API}?{query}", headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=60) as response:
         data = json.loads(response.read())
     if "hourly" not in data:
         raise RuntimeError(data.get("reason") or "no hourly data")
-    CACHE.mkdir(parents=True, exist_ok=True)
-    cached.write_text(json.dumps(data), encoding="utf-8")
+    # the archive lags a few days behind: keep an answer with missing hours out of
+    # the cache, so the next run asks again instead of keeping the gaps for good
+    if None not in data["hourly"].get("temperature_2m", [None]):
+        CACHE.mkdir(parents=True, exist_ok=True)
+        cached.write_text(json.dumps(data), encoding="utf-8")
     time.sleep(0.5)  # be gentle with a free service
     return data
 
@@ -83,8 +97,12 @@ def main() -> int:
         end = datetime.fromisoformat(meta["end_local"])
         timezone = meta.get("timezone") or "auto"
         lat, lon = round(float(site["latitude"]), 1), round(float(site["longitude"]), 1)
+        try:  # the place's published elevation (rounded or left out for sensitive places)
+            elevation: Optional[float] = float(site.get("elevation_m"))
+        except (TypeError, ValueError):
+            elevation = None
         try:
-            raw = fetch(lat, lon, start.date().isoformat(), end.date().isoformat(), timezone)
+            raw = fetch(lat, lon, start.date().isoformat(), end.date().isoformat(), timezone, elevation)
         except Exception as exc:  # keep going: one failed session should not stop the rest
             print(f"  {session_id}: {exc}", file=sys.stderr)
             failed += 1
