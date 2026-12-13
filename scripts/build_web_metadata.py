@@ -12,7 +12,10 @@ Writes two kinds of file next to --output:
                                     back-to-back detections of a species are merged
                                     into calling bouts, rejected ones are left out,
                                     and so are species listed in
-                                    out_of_range_species.csv for the site's country or state
+                                    out_of_range_species.csv for the site's country or state;
+                                    a BirdNET name listed in species_renames.csv for
+                                    the site's country or state is published as the
+                                    local species (Eurasian Magpie in Morocco -> Maghreb Magpie)
 
 Keeping detections out of the index keeps it small: one file of everything
 grows past Cloudflare Pages' 25 MiB per-file limit after a few weeks of audio.
@@ -64,6 +67,9 @@ SENSITIVE_SPECIES_CSV = Path(__file__).resolve().parent / "sensitive_species.csv
 # Species BirdNET named in a country where they do not live, so misidentifications:
 # left out there like detections rejected by ear.
 OUT_OF_RANGE_CSV = Path(__file__).resolve().parent / "out_of_range_species.csv"
+# BirdNET names that stand for another species in some countries or states (its
+# Eurasian Magpie in Morocco is the Maghreb Magpie): published under the local name.
+SPECIES_RENAMES_CSV = Path(__file__).resolve().parent / "species_renames.csv"
 SPECIES_THRESHOLDS_NAME = "species_thresholds.csv"  # in the metadata folder (review_birdnet.py apply)
 # IDs become file names, so they must not contain path separators or "..".
 SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
@@ -330,6 +336,24 @@ def load_out_of_range(path: Path) -> Dict[str, set]:
     return countries
 
 
+def load_species_renames(path: Path) -> Dict[str, Dict[str, Tuple[str, str]]]:
+    """{name key: {where: (scientific, common)}}: each BirdNET name in
+    species_renames.csv, by scientific and by common name, with the countries (MA)
+    or states (AU-NSW) where it stands for another species, and that species' names."""
+    renames: Dict[str, Dict[str, Tuple[str, str]]] = defaultdict(dict)
+    if not path.is_file():
+        return renames
+    for row in read_csv(path):
+        new = ((row.get("new_scientific_name") or "").strip(), (row.get("new_common_name") or "").strip())
+        if not all(new):
+            continue
+        for where in (row.get("applies_in") or "").upper().split():
+            for key in (name_key(row.get("scientific_name", "")), name_key(row.get("common_name", ""))):
+                if key:
+                    renames[key][where] = new
+    return renames
+
+
 def sensitive_km(scientific: str, common: str, site: dict, lists: Tuple[dict, dict]) -> Optional[float]:
     """How far a species' records must be blurred at this site under the sensitive
     lists (the strictest list that applies), or None when no list applies."""
@@ -412,7 +436,8 @@ def segment_sun_info(segment: dict, location: PublicLocation, session: dict) -> 
 
 
 def build_outputs(metadata_dir: Path, segments: List[dict], sensitive_path: Path = SENSITIVE_SPECIES_CSV,
-                  out_of_range_path: Path = OUT_OF_RANGE_CSV) -> Tuple[dict, Dict[str, dict]]:
+                  out_of_range_path: Path = OUT_OF_RANGE_CSV,
+                  renames_path: Path = SPECIES_RENAMES_CSV) -> Tuple[dict, Dict[str, dict]]:
     """Return (index payload, {relative detections path: detections payload})."""
     sites = read_csv(metadata_dir / "sites.csv")
     sessions = read_csv(metadata_dir / "sessions.csv")
@@ -477,12 +502,30 @@ def build_outputs(metadata_dir: Path, segments: List[dict], sensitive_path: Path
         return any(places & out_of_range_lists.get(name_key(detection.get(field) or ""), set())
                    for field in ("scientific_name", "common_name"))
 
+    # Some BirdNET names stand for another species in a country or state.
+    species_renames = load_species_renames(renames_path)
+    renamed: Counter = Counter()
+
+    def local_name(detection: dict, site_id: str) -> dict:
+        site = sites_by_id.get(site_id, {})
+        country = str(site.get("country_code") or "").strip().upper()
+        places = (f"{country}-{str(site.get('region_code') or '').strip().upper()}", country)  # the state wins
+        for field in ("scientific_name", "common_name"):
+            options = species_renames.get(name_key(detection.get(field) or ""), {})
+            for where in places:
+                if where in options:
+                    scientific, common = options[where]
+                    renamed[(site_id, (detection.get("common_name") or "").strip(), common)] += 1
+                    return dict(detection, scientific_name=scientific, common_name=common)
+        return detection
+
     detections_by_segment: Dict[str, List[dict]] = defaultdict(list)
     for detection in detections:
         segment_id = detection.get("segment_id", "")
         # Detections rejected by ear are never published.
         if segment_id not in published_ids or (detection.get("review_status") or "").strip().lower() == "rejected":
             continue
+        detection = local_name(detection, site_of.get(segment_id, ""))
         if out_of_range(detection, site_of.get(segment_id, "")):
             misidentified[(site_of.get(segment_id, ""), (detection.get("common_name") or "").strip())] += 1
             continue
@@ -516,6 +559,8 @@ def build_outputs(metadata_dir: Path, segments: List[dict], sensitive_path: Path
               file=sys.stderr)
     for (site_id, name), count in sorted(misidentified.items()):
         print(f"note: left out {count} detection(s) of {name} at {site_id} (out_of_range_species.csv)", file=sys.stderr)
+    for (site_id, old, new), count in sorted(renamed.items()):
+        print(f"note: {count} detection(s) of {old} at {site_id} published as {new} (species_renames.csv)", file=sys.stderr)
     # What remains of a listed species is at places published coarsely enough; the
     # search still names only their area.
     sensitive_by_scientific, sensitive_by_common = sensitive_lists
@@ -772,6 +817,8 @@ def main() -> int:
                         help="species whose place the search hides (default: scripts/sensitive_species.csv)")
     parser.add_argument("--out-of-range-species", type=Path, default=OUT_OF_RANGE_CSV,
                         help="species left out as misidentifications where they do not live (default: scripts/out_of_range_species.csv)")
+    parser.add_argument("--species-renames", type=Path, default=SPECIES_RENAMES_CSV,
+                        help="BirdNET names published as the local species in some countries (default: scripts/species_renames.csv)")
     args = parser.parse_args()
     if not args.metadata_dir:
         print(
@@ -790,7 +837,8 @@ def main() -> int:
             file=sys.stderr,
         )
 
-    index, detection_files = build_outputs(metadata_dir, published, args.sensitive_species, args.out_of_range_species)
+    index, detection_files = build_outputs(metadata_dir, published, args.sensitive_species, args.out_of_range_species,
+                                              args.species_renames)
 
     detections_bytes = replace_detections_dir(output_path.parent / DETECTIONS_DIR_NAME, detection_files)
     index_text = to_json_lines(index)
