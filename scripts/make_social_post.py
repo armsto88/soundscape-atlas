@@ -100,12 +100,13 @@ TARGET_LUFS = -16.0
 MAX_TRUE_PEAK = -1.0
 LIMIT_DB = 6.0               # the limiter may take up to this much off the loudest peaks
 
-COUNTRY_NAMES = {"AU": "Australia", "DE": "Germany"}  # as website/js/data.js
+COUNTRY_NAMES = {"AU": "Australia", "DE": "Germany", "MA": "Morocco"}  # as website/js/data.js
 STATE_NAMES = {
     "AU": {"NSW": "New South Wales", "QLD": "Queensland", "VIC": "Victoria", "TAS": "Tasmania", "SA": "South Australia",
            "WA": "Western Australia", "NT": "Northern Territory", "ACT": "Australian Capital Territory"},
     "DE": {"BW": "Baden-Württemberg", "SL": "Saarland", "BY": "Bavaria", "RP": "Rhineland-Palatinate", "HE": "Hesse",
            "NW": "North Rhine-Westphalia"},
+    "MA": {"09": "Souss-Massa"},  # ISO 3166-2:MA region codes
 }
 BIRDNET_CREDIT = ("Species identified by BirdNET+ V3.0 (Cornell Lab of Ornithology and Chemnitz University of "
                   "Technology); may contain errors.")

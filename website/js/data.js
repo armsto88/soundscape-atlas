@@ -5,10 +5,11 @@
 
 import { HOUR, MINUTE, parseLocal, dateAt, slug } from "./util.js";
 
-export const COUNTRY_NAMES = { AU: "Australia", DE: "Germany" };
+export const COUNTRY_NAMES = { AU: "Australia", DE: "Germany", MA: "Morocco" };
 export const STATE_NAMES = {
   AU: { NSW: "New South Wales", QLD: "Queensland", VIC: "Victoria", TAS: "Tasmania", SA: "South Australia", WA: "Western Australia", NT: "Northern Territory", ACT: "Australian Capital Territory" },
   DE: { BW: "Baden-Württemberg", SL: "Saarland", BY: "Bavaria", RP: "Rhineland-Palatinate", HE: "Hesse", NW: "North Rhine-Westphalia" },
+  MA: { "09": "Souss-Massa" }, // ISO 3166-2:MA region codes
 };
 export const ACTIVITY_BIN_SEC = 300;
 
