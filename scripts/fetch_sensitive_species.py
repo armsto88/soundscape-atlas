@@ -20,6 +20,9 @@ generalise its own records and refreshes them monthly:
 state or country are added (Germany has no list here yet):
 
     python3 scripts/fetch_sensitive_species.py
+
+Rows from any other list (added by hand, e.g. Tom's list for Morocco, applies
+in MA) are kept as they are: only the three ALA lists are replaced.
 """
 
 from __future__ import annotations
@@ -72,6 +75,15 @@ def main() -> int:
                 "generalisation": (extra.get("generalisation") or ("10km" if uid == "dr494" else "")).strip(),
             })
         print(f"{name}: {len(items)} taxa")
+
+    # keep the rows of hand-made lists (anything not fetched above)
+    fetched = {f"{name} ({uid})" for uid, _, name in LISTS}
+    if args.output.is_file():
+        with args.output.open(newline="", encoding="utf-8") as handle:
+            kept = [row for row in csv.DictReader(handle) if row.get("list") not in fetched]
+        rows += [{field: row.get(field, "") for field in FIELDS} for row in kept]
+        if kept:
+            print(f"kept {len(kept)} rows from other lists")
 
     rows.sort(key=lambda r: (r["applies_in"], r["scientific_name"].casefold()))
     with args.output.open("w", newline="", encoding="utf-8") as handle:
