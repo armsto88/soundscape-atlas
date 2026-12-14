@@ -2,18 +2,26 @@
 """Run BirdNET+ V3 on the working WAVs, one recording (session) at a time.
 
 Uses the BirdNET team's birdnet-V3.0-dev checkout (analyze.py and its .venv,
-see https://github.com/birdnet-team/birdnet-V3.0-dev). Each session is analysed
-with its site's latitude/longitude and the week of its start date, so the
-Geomodel drops species that do not occur there at that time of year.
+see https://github.com/birdnet-team/birdnet-V3.0-dev).
 
-Output: <archive-root>/birdnet/<SITE_ID>/<SESSION_ID>.BirdNET.results.csv,
-ready for import_birdnet.py, with a taxon_group column added (Aves, Amphibia,
-...) so the import can use another threshold for frogs. Sessions with an existing result are skipped, so
-an interrupted run can simply be started again.
+The listening is the expensive part, so it is done once and keeps everything;
+choosing happens at import, where it can change without a new run:
 
-Classes: the taxon groups given with --groups (default birds and frogs), plus
-Human and the noise classes (engine, aircraft, ...). import_birdnet.py drops
-those again, but uses Human to list hours with possible voices to check.
+  * All taxon groups are kept by default (birds, frogs, mammals, insects, ...).
+    BirdNET has no dingo, for example: dingoes come out as Coyote/Grey Wolf/Dog.
+  * The Geomodel (which species occur at the site's latitude/longitude in that
+    week) does not delete anything here (--geomodel save, the default). Its list is
+    saved next to the results as <SESSION_ID>.geomodel.csv (probability for the
+    session's week and the maximum over the year), for the import to use.
+    --geomodel filter is the old behaviour: drop out-of-range species in the run.
+
+Output: <results-dir>/<SITE_ID>/<SESSION_ID>.BirdNET.results.csv (default
+results-dir: <archive-root>/birdnet), with a taxon_group column added (Aves,
+Amphibia, Mammalia, ...) so the import can treat groups differently. Sessions
+with an existing result are skipped, so an interrupted run can simply be started
+again; --stop-after HH:MM starts no new session after that time of day.
+
+--only takes one or more site_ids/session_ids; sessions run in that order.
 
 Example:
   python3 scripts/run_birdnet.py --archive-root /media/USER/archive/soundscape_atlas \
@@ -39,6 +47,21 @@ LABELS = "models/BirdNET+_V3.0_Global_12K_Labels.csv"
 # Kept in every run so import_birdnet.py can flag voices and noise.
 ALWAYS_GROUPS = {"Anthropogenic", "Geophony", "Music"}
 ALWAYS_SPECIES = {"Homo sapiens"}
+# Run with the .venv python in the birdnet-V3.0-dev checkout: the session's Geomodel list -> CSV.
+GEO_HELPER = """
+import csv, sys
+import birdnet_v3 as bn
+lat, lon, week, out = float(sys.argv[1]), float(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
+geo = bn.GeoModel()
+p_week, p_year = geo.predict(lat, lon, week), geo.predict(lat, lon, 0)
+with open(out, "w", newline="", encoding="utf-8") as f:
+    w = csv.writer(f)
+    w.writerow(["birdnet_id", "scientific_name", "common_name", "taxon_group", "p_week", "p_year", "week"])
+    for r in bn.load_labels(bn.DEFAULT_GEO_LABELS):
+        i = r["birdnet_id"]
+        w.writerow([i, r["scientific_name"], r.get("common_name", ""), r.get("taxon_group", ""),
+                    f"{p_week.get(i, 0):.4f}", f"{p_year.get(i, 0):.4f}", week])
+"""
 
 
 def geomodel_week(day: datetime) -> int:
@@ -69,9 +92,15 @@ def main() -> int:
                         help="metadata folder (default: $SOUNDSCAPE_METADATA_DIR)")
     parser.add_argument("--birdnet-dir", type=Path, default=Path.home() / "birdnet-v3",
                         help="birdnet-V3.0-dev checkout with a .venv (default: ~/birdnet-v3)")
-    parser.add_argument("--only", help="one site_id or session_id")
-    parser.add_argument("--groups", nargs="+", default=["Aves", "Amphibia"],
-                        help="taxon groups to report (default: Aves Amphibia)")
+    parser.add_argument("--only", nargs="+", help="site_ids and/or session_ids, run in this order")
+    parser.add_argument("--groups", nargs="+", default=["all"],
+                        help="taxon groups to report (default: all; e.g. Aves Amphibia Mammalia)")
+    parser.add_argument("--geomodel", choices=["save", "filter"], default="save",
+                        help="save: keep everything, write <SESSION_ID>.geomodel.csv (default); "
+                             "filter: drop out-of-range species in the run (old behaviour)")
+    parser.add_argument("--results-dir", type=Path,
+                        help="where results go (default: <archive-root>/birdnet)")
+    parser.add_argument("--stop-after", help="HH:MM: start no new session after this time of day")
     parser.add_argument("--min-conf", type=float, default=0.25,
                         help="lowest score written (default 0.25; filter harder at import)")
     parser.add_argument("--threads", type=int, help="CPU threads (default: all)")
@@ -95,7 +124,14 @@ def main() -> int:
     for row in segments:
         segments_by_session[row["session_id"]].append(row)
 
-    selected = [s for s in sessions if not args.only or args.only in (s["site_id"], s["session_id"])]
+    if args.only:
+        order = {key: i for i, key in enumerate(args.only)}
+        rank = lambda s: min(order.get(s["session_id"], 1e9), order.get(s["site_id"], 1e9))
+        selected = sorted((s for s in sessions if rank(s) < 1e9), key=rank)
+    else:
+        selected = list(sessions)
+    results_dir = args.results_dir or args.archive_root / "birdnet"
+    all_groups = "all" in args.groups
     if not selected:
         print(f"No sessions match {args.only!r}.", file=sys.stderr)
         return 2
@@ -107,11 +143,12 @@ def main() -> int:
             return 2
         with labels_path.open(encoding="utf-8", newline="") as handle:
             group_of = {r["scientific_name"]: r["taxon_group"] for r in csv.DictReader(handle)}
-        keep = sorted(name for name, group in group_of.items()
-                      if group in set(args.groups) | ALWAYS_GROUPS or name in ALWAYS_SPECIES)
-        species_file = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8")
-        species_file.write("\n".join(keep) + "\n")
-        species_file.close()
+        if not all_groups:
+            keep = sorted(name for name, group in group_of.items()
+                          if group in set(args.groups) | ALWAYS_GROUPS or name in ALWAYS_SPECIES)
+            species_file = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8")
+            species_file.write("\n".join(keep) + "\n")
+            species_file.close()
 
     plan = []
     for session in selected:
@@ -119,7 +156,7 @@ def main() -> int:
         if site is None:
             print(f"  skip {session['session_id']}: site {session['site_id']} not in sites.csv")
             continue
-        out = args.archive_root / "birdnet" / session["site_id"] / f"{session['session_id']}.BirdNET.results.csv"
+        out = results_dir / session["site_id"] / f"{session['session_id']}.BirdNET.results.csv"
         wavs = [args.archive_root / "audio" / "working_wav" / row["site_id"] / f"{row['segment_id']}.wav"
                 for row in sorted(segments_by_session[session["session_id"]], key=lambda r: r["segment_start_local"])]
         missing = [w for w in wavs if not w.exists()]
@@ -138,11 +175,16 @@ def main() -> int:
     started = time.time()
     failed = 0
     for index, (session, site, week, wavs, out) in enumerate(plan, 1):
+        if args.stop_after and datetime.now().strftime("%H:%M") >= args.stop_after:
+            print(f"Stopping: it is after {args.stop_after}; {len(plan) - index + 1} session(s) left for the next run.")
+            break
         out.parent.mkdir(parents=True, exist_ok=True)
         part = out.with_name(out.name + ".part")
-        cmd = [str(python), str(analyze), *map(str, wavs), "-o", str(part),
-               "--lat", site["latitude"], "--lon", site["longitude"], "--week", str(week),
-               "--species", species_file.name, "--min-conf", str(args.min_conf)]
+        cmd = [str(python), str(analyze), *map(str, wavs), "-o", str(part), "--min-conf", str(args.min_conf)]
+        if args.geomodel == "filter":
+            cmd += ["--lat", site["latitude"], "--lon", site["longitude"], "--week", str(week)]
+        if species_file:
+            cmd += ["--species", species_file.name]
         if args.threads:
             cmd += ["--threads", str(args.threads)]
         t = time.time()
@@ -155,10 +197,21 @@ def main() -> int:
             print((result.stdout + result.stderr).strip()[-2000:])
             continue
         add_taxon_group(part, group_of)
+        if args.geomodel == "save":
+            geo = out.with_name(f"{session['session_id']}.geomodel.csv")
+            g = subprocess.run([str(python), "-c", GEO_HELPER, site["latitude"], site["longitude"], str(week), str(geo)],
+                               cwd=args.birdnet_dir, capture_output=True, text=True)
+            if g.returncode != 0:
+                failed += 1
+                part.unlink(missing_ok=True)
+                print("FAILED (Geomodel list)")
+                print((g.stdout + g.stderr).strip()[-2000:])
+                continue
         part.replace(out)
         print(f"ok ({(time.time() - t) / 60:.1f} min)")
 
-    Path(species_file.name).unlink(missing_ok=True)
+    if species_file:
+        Path(species_file.name).unlink(missing_ok=True)
     print(f"\nDone in {(time.time() - started) / 60:.1f} min, {failed} failed.")
     return 1 if failed else 0
 
