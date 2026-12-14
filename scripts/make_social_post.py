@@ -444,10 +444,10 @@ def check_voices(archive_root: Optional[Path], segment: dict, clip_start: float,
     """Possible human voices in the clip from the raw BirdNET output, or None when it can't be read."""
     if archive_root is None:
         return None
-    path = archive_root / "birdnet" / segment["site_id"] / f"{segment['session_id']}.BirdNET.results.csv"
+    from import_birdnet import HUMAN_VOICE_CLASSES, RESULTS_DIR, parse_results
+    path = archive_root / RESULTS_DIR / segment["site_id"] / f"{segment['session_id']}.BirdNET.results.csv"
     if not path.is_file():
         return None
-    from import_birdnet import HUMAN_VOICE_CLASSES, parse_results
     detections, problem = parse_results(path)
     if problem:
         raise Stop(f"Could not read {path}: {problem}")

@@ -1,13 +1,30 @@
 #!/usr/bin/env python3
-"""Import BirdNET-Analyzer results into birdnet_detections.csv (metadata folder).
+"""Import BirdNET results into birdnet_detections.csv (metadata folder).
 
-Run BirdNET-Analyzer on the working WAVs written by ingest_recordings.py
-(<archive-root>/audio/working_wav/<SITE>/<SEGMENT_ID>.wav). Each file is one
+run_birdnet.py runs BirdNET+ V3 on the working WAVs written by ingest_recordings.py
+(<archive-root>/audio/working_wav/<SITE>/<SEGMENT_ID>.wav) and keeps everything it
+hears: every taxon group, with no location filter, in
+<archive-root>/birdnet_allgroups/ (the default --results). Each file is one
 segment named by its segment ID, so detections map to segments directly and
-their times are already relative to the segment start. Running it per site
-with that site's --lat/--lon lets BirdNET filter unlikely species.
+their times are already relative to the segment start.
 
-Supported BirdNET output (columns are matched by name, so versions differ
+The choosing happens here, so it can change without a new BirdNET run. A call
+is imported when:
+  * its taxon group is one of --groups (default birds and frogs),
+  * BirdNET's location model finds the species plausible at the place in the
+    session's week: at least --geo-threshold (0.03, as BirdNET's own filter) in
+    the <SESSION_ID>.geomodel.csv that run_birdnet.py saves beside the results,
+  * and its score reaches the threshold for its species, group or
+    --min-confidence.
+Calls checked by ear and found right (birdnet_reviews.csv in the metadata
+folder, from review_birdnet.py) are kept whatever their group, place or score,
+as confirmed. That is how mammals, insects and reptiles reach the site: only
+once Tom has heard them. With --confirmed-only, only those calls are taken and
+added (or marked confirmed); nothing else changes.
+
+Results without a Geomodel list (birdnet/, from the runs before 2 Dec 2026 that
+filtered by location in BirdNET itself, or BirdNET-Analyzer output) are taken
+as they are. Supported output (columns are matched by name, so versions differ
 gracefully):
   * Raven selection tables (*.BirdNET.selection.table.txt), per file or the
     combined table with "Begin Path" and "File Offset (s)" columns
@@ -20,20 +37,14 @@ Importing results for a segment replaces that segment's detections; other
 segments are untouched. Detection IDs are stable, and review_status values
 you set by hand are kept for detections that are still present.
 
-Calls checked by ear and found right (birdnet_reviews.csv in the metadata
-folder, from review_birdnet.py) are kept whatever their score, as confirmed.
-With --confirmed-only, only those calls are taken from the results and added
-(or marked confirmed); nothing else changes. That is how calls from the
-all-groups run (birdnet_allgroups: mammals, insects, reptiles, no location
-filter) reach the site: only once Tom has heard them.
-
 Human and noise classes (human voice, engine, dog, aircraft, ...) are left out
-unless --keep-non-birds is given; animals such as frogs are kept. Segments
-with possible human voices (at 25% or more, whatever --min-confidence is) are
-listed so they can be checked before publishing.
+unless --keep-non-birds is given. Segments with possible human voices (at 25%
+or more, whatever --min-confidence is) are listed so they can be checked before
+publishing.
 
 Example:
-  python3 scripts/import_birdnet.py --results /media/USER/archive/soundscape_atlas/birdnet --dry-run
+  python3 scripts/import_birdnet.py --model "BirdNET+ V3.0.1" --min-confidence 0.75 \
+      --group-min-confidence Amphibia=0.5 --dry-run
 """
 
 from __future__ import annotations
@@ -54,6 +65,12 @@ from ingest_recordings import default_metadata_dir, read_csv, require_metadata_d
 
 RESULT_SUFFIXES = (".txt", ".csv", ".tsv")
 DEFAULT_MIN_CONFIDENCE = 0.25
+# Where run_birdnet.py writes, under the archive root: every taxon group, no location
+# filter, a Geomodel list per session. (birdnet/ holds the older runs that filtered.)
+RESULTS_DIR = "birdnet_allgroups"
+GEO_THRESHOLD = 0.03                  # as BirdNET's own Geomodel filter (analyze.py --geo-threshold)
+DEFAULT_GROUPS = ("Aves", "Amphibia")  # imported without a check by ear
+NON_ANIMAL_GROUPS = {"anthropogenic", "geophony", "music"}  # voices and noise: --keep-non-birds
 
 # BirdNET's human and noise classes (common name, lower case): 2.4, then V3.
 NON_BIRD_CLASSES = {
@@ -167,6 +184,53 @@ def parse_results(path: Path) -> Tuple[List[Detection], Optional[str]]:
     return detections, None
 
 
+def load_geomodel(result_files: Iterable[Path]) -> Dict[str, Dict[str, float]]:
+    """session_id -> {scientific name, lower case: Geomodel probability for the session's
+    week}, from the <SESSION_ID>.geomodel.csv that run_birdnet.py saves beside each result."""
+    lists: Dict[str, Dict[str, float]] = {}
+    for path in result_files:
+        session_id = re.split(r"\.BirdNET", path.name, maxsplit=1, flags=re.IGNORECASE)[0]
+        geo = path.with_name(f"{session_id}.geomodel.csv")
+        if session_id in lists or not geo.is_file():
+            continue
+        with geo.open("r", encoding="utf-8", newline="") as handle:
+            lists[session_id] = {row["scientific_name"].strip().lower(): float(row.get("p_week") or 0)
+                                 for row in csv.DictReader(handle) if row.get("scientific_name")}
+    return lists
+
+
+class Chooser:
+    """Which of BirdNET's calls may reach the site without a check by ear: those in the
+    taxon groups given, of species the Geomodel finds plausible at the place in that week.
+    Sessions without a Geomodel list (runs that filtered by location in BirdNET itself)
+    pass the location test, and so do classes the Geomodel does not cover."""
+
+    def __init__(self, geo: Dict[str, Dict[str, float]], threshold: float = GEO_THRESHOLD,
+                 groups: Iterable[str] = DEFAULT_GROUPS, keep_non_animals: bool = False):
+        self.geo = geo
+        self.threshold = threshold
+        self.groups = {g.strip().lower() for g in groups}
+        if keep_non_animals:
+            self.groups |= NON_ANIMAL_GROUPS
+
+    def group_ok(self, det: "Detection") -> bool:
+        group = det.group.strip().lower()
+        return not group or "all" in self.groups or group in self.groups  # no column: an older run
+
+    def in_range(self, det: "Detection", session_id: str) -> bool:
+        plausible = self.geo.get(session_id)
+        if plausible is None:
+            return True
+        p = plausible.get(det.scientific.strip().lower())
+        return p is None or p >= self.threshold
+
+    def __call__(self, det: "Detection", session_id: str) -> str:
+        """'' when the call may be imported, else why not ('group' or 'place')."""
+        if not self.group_ok(det):
+            return "group"
+        return "" if self.in_range(det, session_id) else "place"
+
+
 def find_result_files(paths: Iterable[Path]) -> List[Path]:
     files: List[Path] = []
     for path in paths:
@@ -206,8 +270,9 @@ def main() -> int:
         epilog=__doc__.split("\n", 1)[1],
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--results", action="append", required=True,
-                        help="BirdNET result file or folder (searched recursively); repeatable")
+    parser.add_argument("--results", action="append", default=[],
+                        help=f"BirdNET result file or folder (searched recursively); repeatable "
+                             f"(default: <archive-root>/{RESULTS_DIR}, beside the metadata folder)")
     parser.add_argument("--metadata-dir", default=default_metadata_dir(),
                         help="metadata folder (default: $SOUNDSCAPE_METADATA_DIR)")
     parser.add_argument("--min-confidence", type=float, default=DEFAULT_MIN_CONFIDENCE,
@@ -218,6 +283,12 @@ def main() -> int:
     parser.add_argument("--species-thresholds", type=Path, metavar="CSV",
                         help="per-species thresholds (species_thresholds.csv from review_birdnet.py apply); "
                              "they win over --group-min-confidence and --min-confidence, and 1.00 hides a species")
+    parser.add_argument("--groups", nargs="+", default=list(DEFAULT_GROUPS),
+                        help="taxon groups imported without a check by ear (default: Aves Amphibia; 'all' for "
+                             "every group); calls of other groups come in only once confirmed by ear")
+    parser.add_argument("--geo-threshold", type=float, default=GEO_THRESHOLD,
+                        help=f"lowest Geomodel probability for the session's week (default {GEO_THRESHOLD}, as "
+                             "BirdNET's own filter); unlikelier species come in only once confirmed by ear")
     parser.add_argument("--model", default="BirdNET", help='stored in the model column, e.g. "BirdNET 2.4"')
     parser.add_argument("--keep-non-birds", action="store_true", help="also import human, engine, dog, noise, ...")
     parser.add_argument("--confirmed-only", action="store_true",
@@ -264,7 +335,8 @@ def main() -> int:
     header, existing_rows = read_csv(detections_path)
     segments = {row["segment_id"]: row for row in segment_rows}
 
-    files = find_result_files(Path(p).expanduser() for p in args.results)
+    results = [Path(p).expanduser() for p in args.results] or [metadata_dir.parent / RESULTS_DIR]
+    files = find_result_files(results)
     if not files:
         print("No BirdNET result files found (names must contain 'BirdNET').", file=sys.stderr)
         return 2
@@ -305,6 +377,9 @@ def main() -> int:
         if not det.scientific:
             det.scientific = scientific_by_common.get(det.common.strip().lower(), "")
 
+    geo = load_geomodel(files)
+    choose = Chooser(geo, args.geo_threshold, args.groups, args.keep_non_birds)
+
     if group_thresholds and parsed and not any(det.group for det in parsed):
         print("Warning: the results have no taxon_group column, so --group-min-confidence has no effect.",
               file=sys.stderr)
@@ -329,6 +404,12 @@ def main() -> int:
             if args.confirmed_only and not confirmed:
                 stats["unconfirmed"] += 1
                 continue
+            why_not = choose(det, segments[det.segment_id].get("session_id", ""))
+            if why_not and not confirmed:
+                stats["other_group" if why_not == "group" else "unlikely_here"] += 1
+                continue
+            if why_not:
+                stats["by_ear_" + why_not] += 1
             threshold = species_thresholds.get(species_key(det.common, det.scientific))
             if threshold is None:
                 threshold = group_thresholds.get(det.group.strip().lower(), args.min_confidence)
@@ -426,11 +507,18 @@ def main() -> int:
     exceptions = "".join(f", {value:.0%} for {group.capitalize()}" for group, value in group_thresholds.items())
     if species_thresholds:
         exceptions += f", own threshold for {len(species_thresholds)} species"
+    groups = "every group" if "all" in choose.groups else " and ".join(sorted(g.capitalize() for g in args.groups))
     print(f"  dropped: {stats['below_threshold']} below {args.min_confidence:.0%} confidence{exceptions}, "
-          f"{stats['non_bird']} non-bird, {stats['duplicates']} duplicate, {stats['out_of_range']} outside the segment, "
-          f"{stats['nocall']} 'nocall' placeholder")
+          f"{stats['other_group']} outside {groups}, {stats['unlikely_here']} of species unlikely at the place "
+          f"(Geomodel below {args.geo_threshold:g}), {stats['non_bird']} non-bird, {stats['duplicates']} duplicate, "
+          f"{stats['out_of_range']} outside the segment, {stats['nocall']} 'nocall' placeholder")
+    sessions_read = {segments[s_id].get("session_id", "") for s_id in analysed}
+    with_geo = len(sessions_read & set(geo))
+    print(f"  Geomodel lists for {with_geo} of {len(sessions_read)} session(s)"
+          + ("" if with_geo == len(sessions_read) else " (the others were filtered by location in BirdNET itself)"))
     if by_ear:
-        print(f"  checked by ear: {stats['by_ear_below']} confirmed call(s) kept below the cut-off")
+        print(f"  checked by ear: {stats['by_ear_below']} confirmed call(s) kept below the cut-off, "
+              f"{stats['by_ear_group']} outside {groups}, {stats['by_ear_place']} unlikely at the place")
     if args.confirmed_only:
         print(f"  confirmed only: {stats['added']} call(s) added, {stats['marked_confirmed']} already there marked "
               f"confirmed, {stats['unconfirmed']} unconfirmed left out")

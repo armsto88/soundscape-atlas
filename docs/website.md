@@ -553,8 +553,8 @@ moon's phase itself. `preview_site.py` runs it after each build.
 ## Species images
 
 - **Mammals** (and later insects or reptiles): only species checked by ear
-  reach the site (`import_birdnet.py --confirmed-only` on the all-groups
-  run). Each kind has its own row under "Heard here", section on the Species
+  reach the site (`import_birdnet.py` imports birds and frogs; calls of other
+  groups only once confirmed by ear). Each kind has its own row under "Heard here", section on the Species
   page and label on the lanes (`kindOf` in `js/data.js`). Plates are cut for
   this site from 1800s public-domain plates in the same way as the birds'
   (Gould's *The Mammals of Australia*; Keulemans for the Red Fox), into

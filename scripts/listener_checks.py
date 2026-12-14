@@ -44,9 +44,10 @@ from typing import Dict, List
 sys.dont_write_bytecode = True  # keep scripts/ free of __pycache__
 from ingest_recordings import default_metadata_dir, read_csv, require_metadata_dir, write_csv_atomic  # noqa: E402
 from review_birdnet import (  # noqa: E402
-    LISTENER_CHECKS, PAD, REVIEW_FIELDS, REVIEWS, STATUS, collect_detections, make_item, names_in, pick_sample,
-    public_parts,
+    LISTENER_CHECKS, PAD, REVIEW_FIELDS, REVIEWS, STATUS, chooser_for, collect_detections, make_item, names_in,
+    pick_sample, public_parts,
 )
+from import_birdnet import RESULTS_DIR  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 QUEUE = HERE.parent / "website" / "api" / "checks.json"
@@ -78,8 +79,8 @@ def cmd_queue(args) -> int:
     sites = {row["site_id"]: row for row in site_rows}
     allowed = public_parts(metadata_dir, segments)
     skip = frozenset(names_in(HERE / "sensitive_species.csv") | names_in(HERE / "out_of_range_species.csv"))
-    results = [Path(p).expanduser() for p in args.results] or [args.archive_root / "birdnet"]
-    by_species = collect_detections(results, segments, None, args.min_conf, allowed, skip)
+    results = [Path(p).expanduser() for p in args.results] or [args.archive_root / RESULTS_DIR]
+    by_species = collect_detections(results, segments, None, args.min_conf, allowed, skip, chooser_for(results))
     cutoffs = usual_cutoffs(args.group_min_confidence)
 
     possible: Dict[str, bool] = {}
@@ -245,7 +246,8 @@ def main() -> int:
     queue.add_argument("--archive-root", required=True, type=Path)
     queue.add_argument("--metadata-dir", default=default_metadata_dir())
     queue.add_argument("--results", action="append", default=[],
-                       help="BirdNET result folder(s) (default: <archive-root>/birdnet)")
+                       help=f"BirdNET result folder(s) (default: <archive-root>/{RESULTS_DIR}); only the calls "
+                            "import_birdnet.py would import")
     queue.add_argument("--per-species", type=int, default=32, help="clips per species (default 32)")
     queue.add_argument("--min-conf", type=float, default=0.25, help="lowest score to offer (default 0.25)")
     queue.add_argument("--min-best", type=float, default=0.5,

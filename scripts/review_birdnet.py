@@ -60,7 +60,8 @@ from typing import Dict, List, Optional, Tuple
 sys.dont_write_bytecode = True  # keep scripts/ free of __pycache__
 from ingest_recordings import default_metadata_dir, read_csv, require_metadata_dir, write_csv_atomic  # noqa: E402
 from import_birdnet import (  # noqa: E402
-    NO_DETECTION_CLASSES, NON_BIRD_CLASSES, find_result_files, parse_results, species_key,
+    NO_DETECTION_CLASSES, NON_BIRD_CLASSES, RESULTS_DIR, Chooser, find_result_files, load_geomodel, parse_results,
+    species_key,
 )
 
 REVIEWS = "birdnet_reviews.csv"
@@ -132,16 +133,25 @@ def names_in(csv_path: Path) -> set:
 
 
 def sample_items(results: List[Path], segments, sites, only, top, species_filter, per_species, min_conf, seed,
-                 allowed: Optional[Dict[str, Tuple[float, float]]] = None, skip_names: frozenset = frozenset()):
-    """allowed: only detections inside these parts of segments (public_parts); skip_names: species to leave out."""
-    by_species = collect_detections(results, segments, only, min_conf, allowed, skip_names)
+                 allowed: Optional[Dict[str, Tuple[float, float]]] = None, skip_names: frozenset = frozenset(),
+                 choose: Optional[Chooser] = None):
+    """allowed: only detections inside these parts of segments (public_parts); skip_names: species to leave out;
+    choose: only the calls import_birdnet.py would import (taxon groups and Geomodel)."""
+    by_species = collect_detections(results, segments, only, min_conf, allowed, skip_names, choose)
     return [make_item("sample", d, segments, sites)
             for d in pick_sample(by_species, segments, top, species_filter, per_species, seed)]
 
 
+def chooser_for(results: List[Path]) -> Chooser:
+    """import_birdnet.py's choice (birds and frogs, plausible at the place by the Geomodel)
+    for these results, so samples from the all-groups run match what is imported."""
+    return Chooser(load_geomodel(find_result_files(results)))
+
+
 def collect_detections(results: List[Path], segments, only, min_conf,
                        allowed: Optional[Dict[str, Tuple[float, float]]] = None,
-                       skip_names: frozenset = frozenset()) -> Dict[str, List[dict]]:
+                       skip_names: frozenset = frozenset(),
+                       choose: Optional[Chooser] = None) -> Dict[str, List[dict]]:
     """BirdNET's raw detections by species key, filtered as sample_items describes."""
     by_species: Dict[str, List[dict]] = defaultdict(list)
     for path in find_result_files(results):
@@ -155,6 +165,8 @@ def collect_detections(results: List[Path], segments, only, min_conf,
                     or d.confidence < min_conf or (only and only not in (seg["site_id"], seg["session_id"]))):
                 continue
             if name in skip_names or d.scientific.strip().lower() in skip_names:
+                continue
+            if choose is not None and choose(d, seg.get("session_id", "")):
                 continue
             if allowed is not None:
                 part = allowed.get(d.segment_id)
@@ -488,7 +500,7 @@ def cmd_serve(args) -> int:
     _, site_rows = read_csv(metadata_dir / "sites.csv")
     segments = {row["segment_id"]: row for row in seg_rows}
     sites = {row["site_id"]: row for row in site_rows}
-    results = [Path(p).expanduser() for p in args.results] or [args.archive_root / "birdnet"]
+    results = [Path(p).expanduser() for p in args.results] or [args.archive_root / RESULTS_DIR]
     allowed, skip = None, frozenset()
     if args.published_only:
         # clips listeners may hear later too: published audio only, nothing a sensitive list
@@ -520,7 +532,7 @@ def cmd_serve(args) -> int:
               f"not on the site at their place yet.")
     else:
         items = sample_items(results, segments, sites, args.only, args.top, args.species, args.per_species,
-                             args.min_conf, args.seed, allowed, skip)
+                             args.min_conf, args.seed, allowed, skip, chooser_for(results))
         if not args.no_hours:
             items += hour_items(metadata_dir, segments, sites, args.only, args.hours)
     if not items:
@@ -875,7 +887,8 @@ def main() -> int:
     serve.add_argument("--archive-root", required=True, type=Path)
     serve.add_argument("--metadata-dir", default=default_metadata_dir())
     serve.add_argument("--results", action="append", default=[],
-                       help="BirdNET result folder(s) (default: <archive-root>/birdnet)")
+                       help=f"BirdNET result folder(s) (default: <archive-root>/{RESULTS_DIR}); the species "
+                            "sample takes the calls import_birdnet.py would import")
     serve.add_argument("--only", help="one site_id or session_id")
     serve.add_argument("--top", type=int, default=0, help="only the N species with the most detections")
     serve.add_argument("--species", action="append", default=[], help="only this species (scientific or common name)")

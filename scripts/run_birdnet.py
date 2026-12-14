@@ -16,8 +16,12 @@ choosing happens at import, where it can change without a new run:
     --geomodel filter is the old behaviour: drop out-of-range species in the run.
 
 Output: <results-dir>/<SITE_ID>/<SESSION_ID>.BirdNET.results.csv (default
-results-dir: <archive-root>/birdnet), with a taxon_group column added (Aves,
-Amphibia, Mammalia, ...) so the import can treat groups differently. Sessions
+results-dir: <archive-root>/birdnet_allgroups, where import_birdnet.py,
+review_birdnet.py and listener_checks.py look), with a taxon_group column added
+(Aves, Amphibia, Mammalia, ...) so the import can treat groups differently.
+<archive-root>/birdnet/ holds the runs from before 2 Dec 2026, which kept birds
+and frogs only and filtered by location in BirdNET; no script reads those
+results any more (review_birdnet.py keeps its clip cache there). Sessions
 with an existing result are skipped, so an interrupted run can simply be started
 again; --stop-after HH:MM starts no new session after that time of day.
 
@@ -42,6 +46,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True  # keep scripts/ free of __pycache__
 from ingest_recordings import default_metadata_dir, read_csv, require_metadata_dir  # noqa: E402
+from import_birdnet import RESULTS_DIR  # noqa: E402
 
 LABELS = "models/BirdNET+_V3.0_Global_12K_Labels.csv"
 # Kept in every run so import_birdnet.py can flag voices and noise.
@@ -99,7 +104,7 @@ def main() -> int:
                         help="save: keep everything, write <SESSION_ID>.geomodel.csv (default); "
                              "filter: drop out-of-range species in the run (old behaviour)")
     parser.add_argument("--results-dir", type=Path,
-                        help="where results go (default: <archive-root>/birdnet)")
+                        help=f"where results go (default: <archive-root>/{RESULTS_DIR})")
     parser.add_argument("--stop-after", help="HH:MM: start no new session after this time of day")
     parser.add_argument("--min-conf", type=float, default=0.25,
                         help="lowest score written (default 0.25; filter harder at import)")
@@ -130,7 +135,7 @@ def main() -> int:
         selected = sorted((s for s in sessions if rank(s) < 1e9), key=rank)
     else:
         selected = list(sessions)
-    results_dir = args.results_dir or args.archive_root / "birdnet"
+    results_dir = args.results_dir or args.archive_root / RESULTS_DIR
     all_groups = "all" in args.groups
     if not selected:
         print(f"No sessions match {args.only!r}.", file=sys.stderr)

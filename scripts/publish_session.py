@@ -82,7 +82,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 sys.dont_write_bytecode = True  # keep scripts/ free of __pycache__
 import compute_indices  # noqa: E402
-from import_birdnet import HUMAN_VOICE_CLASSES, parse_results  # noqa: E402
+from import_birdnet import HUMAN_VOICE_CLASSES, RESULTS_DIR, parse_results  # noqa: E402
 from ingest_recordings import (  # noqa: E402
     IngestError, default_metadata_dir, read_csv, require_metadata_dir, run_ffprobe, write_csv_atomic,
 )
@@ -202,7 +202,7 @@ def parse_moment(option: str, value: str, first: datetime, last: datetime) -> Op
 def possible_voices(archive_root: Path, session: Dict[str, str], starts: Dict[str, datetime],
                     window: Tuple[Optional[datetime], Optional[datetime]]) -> Dict[str, float]:
     """Highest human-voice score per segment, inside the published part, from the raw BirdNET output."""
-    path = archive_root / "birdnet" / session["site_id"] / f"{session['session_id']}.BirdNET.results.csv"
+    path = archive_root / RESULTS_DIR / session["site_id"] / f"{session['session_id']}.BirdNET.results.csv"
     if not path.is_file():
         raise Stop(
             f"BirdNET has not been run on this session yet ({path.name} is missing), so possible voices "

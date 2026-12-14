@@ -19,7 +19,10 @@ The metadata lives on the drive as well, never in the public repository:
   metadata/             sites, sessions, segments, birdnet_detections (CSV)
   ingest_manifest.csv   one row per raw recording
   audio/                working_wav/, listening_opus/, public_opus/
-  birdnet/              BirdNET-Analyzer output
+  birdnet_allgroups/    BirdNET+ V3 results (every group, no location filter)
+                        and a Geomodel list per session (run_birdnet.py)
+  birdnet/              older runs (to 1 Dec 2026, birds and frogs, filtered
+                        by location); review_birdnet.py's clip cache
 ```
 
 Start `metadata/` from the repository's `metadata_template/`, and set
@@ -82,15 +85,26 @@ uses the same pattern for the recording's start.
 1. Run BirdNET+ V3 on the working WAVs with `scripts/run_birdnet.py` (dry run
    first). It needs a checkout of
    [birdnet-V3.0-dev](https://github.com/birdnet-team/birdnet-V3.0-dev) with
-   its `.venv` (default `~/birdnet-v3`). Each session is analysed with its
-   site's latitude/longitude and the week of its start date, for birds and
-   frogs by default (`--groups`), and results go to
-   `<archive-root>/birdnet/<SITE_ID>/<SESSION_ID>.BirdNET.results.csv`.
-   Finished sessions are skipped, so a stopped run can be restarted.
+   its `.venv` (default `~/birdnet-v3`). The listening is the expensive part,
+   so it is done once and keeps everything: every taxon group (birds, frogs,
+   mammals, insects, ...) and every species, with no location filter. Results
+   go to `<archive-root>/birdnet_allgroups/<SITE_ID>/<SESSION_ID>.BirdNET.results.csv`
+   with BirdNET's location model (Geomodel) for the site and the week of the
+   session beside them (`<SESSION_ID>.geomodel.csv`: each species' probability
+   that week and its maximum over the year). Choosing happens at import.
+   Finished sessions are skipped, so a stopped run can be restarted;
+   `--stop-after 23:30` starts no new session after that time (the G14 is off
+   from midnight). `--geomodel filter` is the old behaviour (drop species
+   unlikely at the place in the run itself).
 
    ```
    python3 scripts/run_birdnet.py --archive-root <archive-root> --only <SITE_ID> --dry-run
    ```
+
+   `<archive-root>/birdnet/` holds the runs up to 1 Dec 2026, which kept birds
+   and frogs only and filtered by location in BirdNET. Importing the all-groups
+   results gives the same detections (checked 14 Dec 2026: the same 105,210
+   calls, scores differing by at most 0.0002), so no script reads it any more.
 
    Results from BirdNET-Analyzer (Raven tables or CSV) can be imported too.
    The working WAVs are named by segment ID, so each result maps to its
@@ -98,10 +112,17 @@ uses the same pattern for the recording's start.
 2. Import (dry run first):
 
    ```
-   python3 scripts/import_birdnet.py --results <archive-root>/birdnet \
-       --model "BirdNET+ V3.0.1" --min-confidence 0.75 \
+   python3 scripts/import_birdnet.py --model "BirdNET+ V3.0.1" --min-confidence 0.75 \
        --group-min-confidence Amphibia=0.5 --dry-run
    ```
+
+   It reads `<archive-root>/birdnet_allgroups/` (or `--results`) and keeps a
+   call when its taxon group is in `--groups` (default birds and frogs), when
+   BirdNET's Geomodel finds the species plausible at the place in the
+   session's week (at least `--geo-threshold`, default 0.03, as BirdNET's own
+   filter; results without a Geomodel list, such as `birdnet/` or
+   BirdNET-Analyzer output, pass this test), and when its score reaches its
+   threshold:
 
    - Detections below `--min-confidence` (default 0.25) are dropped. The
      website shows every imported detection, with an option to show only
@@ -113,20 +134,18 @@ uses the same pattern for the recording's start.
      BirdNET scores frogs lower than birds, so frogs use 0.5. It needs the
      `taxon_group` column that `run_birdnet.py` adds to its results.
    - Human and noise classes (human voice, engine, dog, aircraft, ...) are
-     dropped unless `--keep-non-birds` is given; frogs and other animals are
-     kept. Segments with possible human voices (25% or more) are listed so you
+     dropped unless `--keep-non-birds` is given. Segments with possible human voices (25% or more) are listed so you
      can listen before publishing them.
    - Re-importing a segment replaces its detections. Detection IDs stay the
      same, and `review_status` values you set by hand are kept.
    - Calls checked by ear and found right (`birdnet_reviews.csv`) are kept
-     whatever their score. `--confirmed-only` takes only those from the
-     results and adds them, replacing nothing: that is how calls from the
-     all-groups run (`birdnet_allgroups/`: mammals, insects, reptiles, no
-     location filter) reach the site, once checked:
+     whatever their score, group or place: that is how mammals, insects,
+     reptiles and species unlikely at the place reach the site, once checked.
+     `--confirmed-only` takes only those calls and adds them, replacing nothing
+     (to add new verdicts without touching anything else):
 
      ```
-     python3 scripts/import_birdnet.py --results <archive-root>/birdnet_allgroups \
-         --model "BirdNET+ V3.0.1" --confirmed-only
+     python3 scripts/import_birdnet.py --model "BirdNET+ V3.0.1" --confirmed-only
      ```
    - Interesting finds to check by ear (mammals and reptiles, sensitive
      species, `scripts/watch_species.csv`) in the published audio:
