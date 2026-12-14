@@ -530,7 +530,9 @@ Morocco (`MA`) and, for Germany (`DE`, 10 km), the 86 birds on ornitho.de's
 "Automatisch geschützte Arten" (the DDA's list of species whose records the
 portal hides from the public, www.ornitho.de/index.php?m_id=156, read 14 Dec
 2026) except Common Buzzard and Golden Eagle (hidden there only from courtship
-or nest-site codes, which a recording cannot show), plus Hazel Grouse (Tom).
+or nest-site codes, which a recording cannot show), plus Hazel Grouse (Tom);
+and Ground Parrot for Queensland (`AU-QLD`, 10 km; Tom, Dec 2026: the Eastern
+Ground Parrot is on the NSW list but not the Queensland one).
 Its regional rules are applied in all of Germany, since the page does not say
 which regions they cover. `review_birdnet.py` and `listener_checks.py` apply
 each list only where it applies, as the build does. The build matches species by
