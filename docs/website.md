@@ -550,8 +550,14 @@ live in the country at all (its location filter lets some frogs through).
 `scripts/out_of_range_species.csv` lists them with the countries where they do
 not occur (`not_in`, e.g. `AU DE`) and why; the build leaves their detections
 out there like detections rejected by ear, and prints a note for each place.
-Add a species when one turns up. First entry (26 Nov 2026): Bokermann's
-Tarauaca Tree Frog, an Amazonian frog, one call at Rocky Creek Dam.
+`review_birdnet.py` and `listener_checks.py` leave them out only there too (until
+14 Dec 2026 they left every listed species out everywhere, so Blackbird and
+Raven never reached checks in Germany or Morocco). Add a species when one turns
+up. First entry (26 Nov 2026): Bokermann's Tarauaca Tree Frog, an Amazonian
+frog, one call at Rocky Creek Dam. Eurasian Curlew is listed for Australia: at
+Cooloola BirdNET used it for both Whimbrels and Far Eastern Curlews, so no
+rename to one of them is safe; each is confirmed by ear where BirdNET used its
+own name.
 
 `scripts/fetch_weather.py` then adds `api/weather/<session_id>.json` per
 session: hourly temperature, rain, cloud and wind from Open-Meteo's archive

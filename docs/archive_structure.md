@@ -178,7 +178,8 @@ uses the same pattern for the recording's start.
      for that species in that hour. `--no-hours` leaves it out.
    - `--published-only` samples only the published audio (inside each
      session's public window) and leaves out species on
-     `scripts/sensitive_species.csv` or `scripts/out_of_range_species.csv`:
+     `scripts/sensitive_species.csv` or `scripts/out_of_range_species.csv`
+     where each list applies (`applies_in`, `not_in`):
      use it for clips listeners may be given later, such as an answer key.
    - Listeners on the website check clips too (`scripts/listener_checks.py`,
      see docs/website.md, Listener checks); `apply` reads their decided

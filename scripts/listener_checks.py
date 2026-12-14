@@ -44,8 +44,8 @@ from typing import Dict, List
 sys.dont_write_bytecode = True  # keep scripts/ free of __pycache__
 from ingest_recordings import default_metadata_dir, read_csv, require_metadata_dir, write_csv_atomic  # noqa: E402
 from review_birdnet import (  # noqa: E402
-    LISTENER_CHECKS, PAD, REVIEW_FIELDS, REVIEWS, STATUS, SensitiveList, chooser_for, collect_detections, make_item,
-    names_in, pick_sample, public_parts,
+    LISTENER_CHECKS, PAD, REVIEW_FIELDS, REVIEWS, STATUS, OutOfRangeList, SensitiveList, chooser_for,
+    collect_detections, make_item, pick_sample, public_parts,
 )
 from import_birdnet import RESULTS_DIR  # noqa: E402
 
@@ -78,7 +78,7 @@ def cmd_queue(args) -> int:
     segments = {row["segment_id"]: row for row in seg_rows}
     sites = {row["site_id"]: row for row in site_rows}
     allowed = public_parts(metadata_dir, segments)
-    skip = frozenset(names_in(HERE / "out_of_range_species.csv"))
+    skip = OutOfRangeList(HERE / "out_of_range_species.csv", sites)  # where each species does not live
     sensitive = SensitiveList(HERE / "sensitive_species.csv", sites)  # where each list applies
     results = [Path(p).expanduser() for p in args.results] or [args.archive_root / RESULTS_DIR]
     by_species = collect_detections(results, segments, None, args.min_conf, allowed, skip, chooser_for(results),
