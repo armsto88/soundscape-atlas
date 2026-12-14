@@ -12,6 +12,10 @@ export const STATE_NAMES = {
   MA: { "09": "Souss-Massa" }, // ISO 3166-2:MA region codes
 };
 export const ACTIVITY_BIN_SEC = 300;
+// Bumped whenever the spectrogram images are redrawn: they keep their names on R2
+// and are cached for a day, so the number makes browsers fetch the new ones.
+// 2: 14 Dec 2026, true pitches (drawn with ffmpeg 8) and quiet hours lifted.
+const SPECTROGRAM_VERSION = 2;
 
 // Until sites.csv has an area for every place, these keep the list tidy.
 function fallbackArea(site) {
@@ -123,7 +127,7 @@ export function buildModel(raw, art = {}) {
       top_species: Array.isArray(row.top_species) ? row.top_species : [],
       species: undefined,
       heard: Array.isArray(row.species) ? row.species.map(parseHeard).filter(Boolean) : [],
-      spectrogram_url: row.public_url ? String(row.public_url).replace(/\.opus(\?.*)?$/i, ".png") : "",
+      spectrogram_url: row.public_url ? String(row.public_url).replace(/\.opus(\?.*)?$/i, `.png?v=${SPECTROGRAM_VERSION}`) : "",
       detections: null,
     });
   }

@@ -616,7 +616,15 @@ drawn by `scripts/make_social_image.py`. That script can add one hour's
 spectrogram strip (`--segment`), but only for a published hour.
 
 Spectrogram PNGs get a fixed tone curve in `make_spectrograms.py` and are laid
-over the chart paper with `mix-blend-mode: multiply`.
+over the chart paper with `mix-blend-mode: multiply`. Each hour is measured
+first: an hour whose background is quieter than `BACKGROUND_DB` (most of
+Goonengerry's night) is drawn as if it were up to 24 dB louder, so its calls
+don't vanish into white. Only the picture is lifted, not the audio.
+`--public` redraws the images of published hours from their mastered copies. The images keep
+their names on R2 and are cached for a day, so after a redraw bump
+`SPECTROGRAM_VERSION` in `js/data.js` (it goes on every image link). Draw them
+on the G14: the laptop's ffmpeg 6.1 puts pitches in the wrong place, and the
+script refuses to run there.
 
 ## Preview
 
