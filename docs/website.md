@@ -525,7 +525,15 @@ Australia). `scripts/fetch_sensitive_species.py` writes it from the Atlas of
 Living Australia's copies of the NSW Sensitive Species List (dr487), the
 Queensland Confidential Species (dr493) and BirdLife Australia's sensitive
 list (dr494); run it again now and then, and when places in a new state or
-country are added (Germany has no list yet). The build matches species by
+country are added. Rows from other lists are kept as they are: Tom's list for
+Morocco (`MA`) and, for Germany (`DE`, 10 km), the 86 birds on ornitho.de's
+"Automatisch geschützte Arten" (the DDA's list of species whose records the
+portal hides from the public, www.ornitho.de/index.php?m_id=156, read 14 Dec
+2026) except Common Buzzard and Golden Eagle (hidden there only from courtship
+or nest-site codes, which a recording cannot show), plus Hazel Grouse (Tom).
+Its regional rules are applied in all of Germany, since the page does not say
+which regions they cover. `review_birdnet.py` and `listener_checks.py` apply
+each list only where it applies, as the build does. The build matches species by
 scientific or common name. Each list entry has a generalisation (10 km, 1 km
 or WITHHOLD): a listed species' detections are published at a place only if
 the place is published at least that coarsely (exact = 0, rounded = about

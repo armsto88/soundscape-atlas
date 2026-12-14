@@ -132,12 +132,38 @@ def names_in(csv_path: Path) -> set:
     return {row.get(col, "").strip().lower() for row in rows for col in ("scientific_name", "common_name")} - {""}
 
 
+class SensitiveList:
+    """sensitive_species.csv, applied where each list applies (applies_in: a country,
+    "AU", or country-state, "AU-NSW"), as build_web_metadata.py does: a species on the
+    German list is not sensitive at an Australian place."""
+
+    def __init__(self, csv_path: Path, sites: Dict[str, dict]):
+        self.sites = sites
+        self.where: Dict[str, set] = defaultdict(set)
+        if csv_path.exists():
+            for row in read_csv(csv_path)[1]:
+                for col in ("scientific_name", "common_name"):
+                    name = row.get(col, "").strip().lower()
+                    if name and row.get("applies_in", "").strip():
+                        self.where[name].add(row["applies_in"].strip())
+
+    def __len__(self) -> int:
+        return len(self.where)
+
+    def covers(self, scientific: str, common: str, site_id: str) -> bool:
+        site = self.sites.get(site_id, {})
+        country = str(site.get("country_code") or "").strip()
+        places = {country, f"{country}-{str(site.get('region_code') or '').strip()}"}
+        return any(self.where.get(name.strip().lower(), set()) & places for name in (scientific, common) if name)
+
+
 def sample_items(results: List[Path], segments, sites, only, top, species_filter, per_species, min_conf, seed,
                  allowed: Optional[Dict[str, Tuple[float, float]]] = None, skip_names: frozenset = frozenset(),
-                 choose: Optional[Chooser] = None):
+                 choose: Optional[Chooser] = None, sensitive: Optional[SensitiveList] = None):
     """allowed: only detections inside these parts of segments (public_parts); skip_names: species to leave out;
-    choose: only the calls import_birdnet.py would import (taxon groups and Geomodel)."""
-    by_species = collect_detections(results, segments, only, min_conf, allowed, skip_names, choose)
+    choose: only the calls import_birdnet.py would import (taxon groups and Geomodel); sensitive: leave out
+    species a sensitive list covers at their place."""
+    by_species = collect_detections(results, segments, only, min_conf, allowed, skip_names, choose, sensitive)
     return [make_item("sample", d, segments, sites)
             for d in pick_sample(by_species, segments, top, species_filter, per_species, seed)]
 
@@ -151,7 +177,8 @@ def chooser_for(results: List[Path]) -> Chooser:
 def collect_detections(results: List[Path], segments, only, min_conf,
                        allowed: Optional[Dict[str, Tuple[float, float]]] = None,
                        skip_names: frozenset = frozenset(),
-                       choose: Optional[Chooser] = None) -> Dict[str, List[dict]]:
+                       choose: Optional[Chooser] = None,
+                       sensitive: Optional[SensitiveList] = None) -> Dict[str, List[dict]]:
     """BirdNET's raw detections by species key, filtered as sample_items describes."""
     by_species: Dict[str, List[dict]] = defaultdict(list)
     for path in find_result_files(results):
@@ -167,6 +194,8 @@ def collect_detections(results: List[Path], segments, only, min_conf,
             if name in skip_names or d.scientific.strip().lower() in skip_names:
                 continue
             if choose is not None and choose(d, seg.get("session_id", "")):
+                continue
+            if sensitive is not None and sensitive.covers(d.scientific, d.common, seg.get("site_id", "")):
                 continue
             if allowed is not None:
                 part = allowed.get(d.segment_id)
@@ -253,7 +282,7 @@ def find_items(results: List[Path], metadata_dir: Path, segments, sites, min_lik
     allowed = public_parts(metadata_dir, segments)
     here = Path(__file__).resolve().parent
     out_of_range = frozenset(names_in(here / "out_of_range_species.csv"))
-    sensitive = names_in(here / "sensitive_species.csv")
+    sensitive = SensitiveList(here / "sensitive_species.csv", sites)
     watch = watch_list(here / "watch_species.csv")
     by_species = collect_detections(results, segments, None, 0.25, None if all_audio else allowed, out_of_range)
     wanted = {name.strip().lower() for name in species}
@@ -288,7 +317,7 @@ def find_items(results: List[Path], metadata_dir: Path, segments, sites, min_lik
                 by_place[seg["session_id"] if wanted else seg["site_id"]].append(d)
         for place, place_dets in by_place.items():
             site_id = segments[place_dets[0]["segment_id"]]["site_id"]
-            is_sensitive = key in sensitive or place_dets[0]["common"].strip().lower() in sensitive
+            is_sensitive = sensitive.covers(place_dets[0]["scientific"], place_dets[0]["common"], site_id)
             if wanted:
                 published = any(d["segment_id"] in allowed for d in place_dets)
                 found.append((False, group, -max(d["confidence"] for d in place_dets), key, place, place_dets, 1.0,
@@ -314,7 +343,9 @@ def find_items(results: List[Path], metadata_dir: Path, segments, sites, min_lik
                 picked.append(d)
             if len(picked) == per_species:
                 break
-        flag = " · on a sensitive list" if key in sensitive or place_dets[0]["common"].strip().lower() in sensitive else ""
+        site_id = segments[place_dets[0]["segment_id"]]["site_id"]
+        flag = " · on a sensitive list" if sensitive.covers(place_dets[0]["scientific"], place_dets[0]["common"],
+                                                             site_id) else ""
         note = f"{GROUP_WORDS.get(group, group.lower() or 'animal')} · {len(place_dets)} call(s) found here{flag}{extra}"
         items += [make_item("find", d, segments, sites, len(place_dets), note) for d in picked]
     return items
@@ -501,14 +532,16 @@ def cmd_serve(args) -> int:
     segments = {row["segment_id"]: row for row in seg_rows}
     sites = {row["site_id"]: row for row in site_rows}
     results = [Path(p).expanduser() for p in args.results] or [args.archive_root / RESULTS_DIR]
-    allowed, skip = None, frozenset()
+    allowed, skip, sensitive = None, frozenset(), None
     if args.published_only:
         # clips listeners may hear later too: published audio only, nothing a sensitive list
-        # covers, nothing known to be out of range
+        # covers at its place, nothing known to be out of range
         allowed = public_parts(metadata_dir, segments)
         here = Path(__file__).resolve().parent
-        skip = frozenset(names_in(here / "sensitive_species.csv") | names_in(here / "out_of_range_species.csv"))
-        print(f"Published only: {len(allowed)} published hours; {len(skip)} sensitive or out-of-range names left out.")
+        skip = frozenset(names_in(here / "out_of_range_species.csv"))
+        sensitive = SensitiveList(here / "sensitive_species.csv", sites)
+        print(f"Published only: {len(allowed)} published hours; {len(sensitive)} sensitive names left out where "
+              f"their list applies, {len(skip)} out-of-range names.")
     if args.recheck:
         # clips already checked, back on the page with their marks, to listen again (a new mark replaces the old)
         wanted = {name.strip().lower() for name in args.recheck}
@@ -532,7 +565,7 @@ def cmd_serve(args) -> int:
               f"not on the site at their place yet.")
     else:
         items = sample_items(results, segments, sites, args.only, args.top, args.species, args.per_species,
-                             args.min_conf, args.seed, allowed, skip, chooser_for(results))
+                             args.min_conf, args.seed, allowed, skip, chooser_for(results), sensitive)
         if not args.no_hours:
             items += hour_items(metadata_dir, segments, sites, args.only, args.hours)
     if not items:

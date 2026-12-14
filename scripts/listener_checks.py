@@ -44,8 +44,8 @@ from typing import Dict, List
 sys.dont_write_bytecode = True  # keep scripts/ free of __pycache__
 from ingest_recordings import default_metadata_dir, read_csv, require_metadata_dir, write_csv_atomic  # noqa: E402
 from review_birdnet import (  # noqa: E402
-    LISTENER_CHECKS, PAD, REVIEW_FIELDS, REVIEWS, STATUS, chooser_for, collect_detections, make_item, names_in,
-    pick_sample, public_parts,
+    LISTENER_CHECKS, PAD, REVIEW_FIELDS, REVIEWS, STATUS, SensitiveList, chooser_for, collect_detections, make_item,
+    names_in, pick_sample, public_parts,
 )
 from import_birdnet import RESULTS_DIR  # noqa: E402
 
@@ -78,9 +78,11 @@ def cmd_queue(args) -> int:
     segments = {row["segment_id"]: row for row in seg_rows}
     sites = {row["site_id"]: row for row in site_rows}
     allowed = public_parts(metadata_dir, segments)
-    skip = frozenset(names_in(HERE / "sensitive_species.csv") | names_in(HERE / "out_of_range_species.csv"))
+    skip = frozenset(names_in(HERE / "out_of_range_species.csv"))
+    sensitive = SensitiveList(HERE / "sensitive_species.csv", sites)  # where each list applies
     results = [Path(p).expanduser() for p in args.results] or [args.archive_root / RESULTS_DIR]
-    by_species = collect_detections(results, segments, None, args.min_conf, allowed, skip, chooser_for(results))
+    by_species = collect_detections(results, segments, None, args.min_conf, allowed, skip, chooser_for(results),
+                                    sensitive)
     cutoffs = usual_cutoffs(args.group_min_confidence)
 
     possible: Dict[str, bool] = {}
@@ -120,7 +122,7 @@ def cmd_queue(args) -> int:
     n_possible = sum(1 for s in species if s["possible"])
     print(f"{len(items)} clips of {len(species)} species ({n_possible} possible species) "
           f"from {len({i['segment_id'] for i in items})} published hours; "
-          f"{len(skip)} sensitive or out-of-range names left out.")
+          f"{len(sensitive)} sensitive names left out where their list applies, {len(skip)} out-of-range names.")
     if args.dry_run:
         print("DRY RUN - nothing written")
         return 0

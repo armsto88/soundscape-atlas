@@ -17,12 +17,17 @@ generalise its own records and refreshes them monthly:
 
 `applies_in` is a country code, or country and state as on sites.csv
 (country_code-region_code). Run this again now and then, and when places in a new
-state or country are added (Germany has no list here yet):
+state or country are added:
 
     python3 scripts/fetch_sensitive_species.py
 
-Rows from any other list (added by hand, e.g. Tom's list for Morocco, applies
-in MA) are kept as they are: only the three ALA lists are replaced.
+Rows from any other list (added by hand) are kept as they are: only the three ALA
+lists are replaced. By hand so far: Tom's list for Morocco (applies in MA), and for
+Germany (DE) ornitho.de's "Automatisch geschützte Arten" (the DDA's list of birds
+whose records the portal hides, https://www.ornitho.de/index.php?m_id=156, read 14
+Dec 2026; its regional rules taken as Germany-wide, Common Buzzard and Golden Eagle
+left out as they are hidden only from courtship or nest-site codes) plus Hazel
+Grouse (Tom). Read that page again now and then.
 """
 
 from __future__ import annotations
