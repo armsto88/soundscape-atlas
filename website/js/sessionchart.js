@@ -80,8 +80,14 @@ export function createSessionChart(session, { maxRate, onSeek, onSelect }) {
 
   // sun labels above, the start and end and clock ticks below
   const suns = el("div", { class: "sc-suns" });
-  for (const t of session.sunsets) if (t > session.start && t < session.end) suns.append(el("span", { class: "sc-sun", style: { left: pct(x(t), 1) } }, `☾ sunset ${fmtClock(t)}`));
-  for (const t of session.sunrises) if (t > session.start && t < session.end) suns.append(el("span", { class: "sc-sun", style: { left: pct(x(t), 1) } }, `☀ sunrise ${fmtClock(t)}`));
+  // --x: where the moment falls (0..1), so CSS can keep a label near an end inside the chart
+  const sun = (t, text) => {
+    const label = el("span", { class: "sc-sun", style: { left: pct(x(t), 1) } }, text);
+    label.style.setProperty("--x", x(t).toFixed(4));
+    suns.append(label);
+  };
+  for (const t of session.sunsets) if (t > session.start && t < session.end) sun(t, `☾ sunset ${fmtClock(t)}`);
+  for (const t of session.sunrises) if (t > session.start && t < session.end) sun(t, `☀ sunrise ${fmtClock(t)}`);
   const ticks = el("div", { class: "sc-ticks" },
     // "▶ start" plays the session from its first published second
     el("button", {

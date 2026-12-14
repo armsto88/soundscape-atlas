@@ -67,15 +67,15 @@ export function renderSessionSummary(session, { onPlay }) {
 
   const line = ready
     ? `${plural(tally.length, "species", "species")} · counted from checked species`
-    : `waiting for checks · ${counting.length} of ${plural(m.heard.length, "species", "species")} checked`;
+    : `waiting for checks · ${counting.length} of ${plural(m.heard.length, "species", "species")} ready to count`;
   const root = el("details", { class: "summary-block", open: ready },
     el("summary", {}, el("span", { class: "sum-title" }, "Session summary"), el("span", { class: "muted" }, line)));
 
   if (!ready) {
     const helps = waiting.slice(0, 3);
     add(root, 
-      el("p", {}, "BirdNET names the species in these recordings automatically, and it makes mistakes. So this summary only uses species that listeners have checked by ear. It opens once the checked species make up most of what was heard here: 80% of the calling."),
-      el("p", {}, `Checked so far: ${counting.length} of ${plural(m.heard.length, "species", "species")}, ${pct(m.coverage)} of the calling.`),
+      el("p", {}, "BirdNET names the species in these recordings automatically, and it makes mistakes. So this summary only counts species whose BirdNET results listeners have checked often enough to trust. (A ✓ beside a species means some of its calls were checked by ear; that alone doesn't make it ready to count.) It opens once the species ready to count make up most of what was heard here: 80% of the calling."),
+      el("p", {}, `Ready to count so far: ${counting.length} of ${plural(m.heard.length, "species", "species")}, ${pct(m.coverage)} of the calling.`),
       coverageBar(m.coverage),
       helps.length ? el("h4", {}, "Checking these would help most") : null,
       helps.length ? el("ul", { class: "sum-helps" }, helps.map((h) => el("li", {},

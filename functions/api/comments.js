@@ -9,6 +9,7 @@
 import { getSessionUser, handle, jsonResponse, notSignedIn, readJson } from "../_lib/auth.js";
 import { isPublishedRecording, publishedRecordings, RECORDING_ID } from "../_lib/recordings.js";
 import { checkTurnstile } from "../_lib/turnstile.js";
+import { hasVisibleText } from "../_lib/names.js";
 
 const MAX_TEXT = 2000;
 const COLUMNS = "id, segment_id, user, text, sec, created_at";
@@ -72,7 +73,7 @@ export const onRequestPost = handle(async (context) => {
   if (typeof recordingId !== "string" || !RECORDING_ID.test(recordingId)) {
     return jsonResponse({ error: "A recording ID is required" }, 400);
   }
-  if (typeof text !== "string" || text.trim().length === 0) {
+  if (typeof text !== "string" || !hasVisibleText(text)) {
     return jsonResponse({ error: "Comment text is required" }, 400);
   }
   const blocked = await checkTurnstile(request, env, body.turnstile, "comment");

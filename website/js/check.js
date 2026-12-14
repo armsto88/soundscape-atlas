@@ -166,8 +166,15 @@ export function renderCheck(main, model, params) {
         sp.frog ? el("p", { class: "muted" }, "A frog.") : null));
   }
 
+  // Signed out meanwhile (requestApi has forgotten the account): back to the
+  // start, which now asks to sign in. Once only, so a server that keeps saying
+  // 401 to a signed-in listener cannot send the page round in a loop.
+  let restarted = false;
   function failed(error) {
-    if (error.status === 401) return start();
+    if (error.status === 401 && !restarted) {
+      restarted = true;
+      return start();
+    }
     status.textContent = error.message;
   }
 

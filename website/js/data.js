@@ -146,6 +146,9 @@ export function buildModel(raw, art = {}) {
   for (const session of sessions) {
     finishSession(session);
     session.heard = sessionHeard(session);
+    // BirdNET goes through whole sessions: once any hour has detections, an
+    // hour without them was listened to and had nothing it could name
+    session.analysed = session.segments.some((s) => s.detections_url);
   }
 
   for (const site of sites.values()) {

@@ -3,6 +3,10 @@ import { createBotCheck } from "./botcheck.js";
 import { clamp, el } from "./util.js";
 
 const postedDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+// Comments being written, per session, for this visit: the page can be drawn
+// again under the listener (turning a tablet, leaving and coming back), and a
+// half-written comment must survive that. { text, segmentId, sec }
+const drafts = new Map();
 const recordingClock = (seg, sec) => new Date(seg.start + sec * 1000).toISOString().slice(11, 19);
 
 export function sessionComments(session, { onPlay, onMarks }) {
@@ -26,12 +30,22 @@ export function sessionComments(session, { onPlay, onMarks }) {
     const time = recordingClock(anchor, Number(range.value));
     clock.textContent = time;
     range.setAttribute("aria-valuetext", time);
+    keepDraft();
+  }
+
+  function keepDraft(text) {
+    const draft = drafts.get(session.id) || { text: "" };
+    if (text !== undefined) draft.text = text;
+    draft.segmentId = anchor ? anchor.segment_id : null;
+    draft.sec = anchor ? Number(range.value) : null;
+    if (draft.text) drafts.set(session.id, draft);
+    else drafts.delete(session.id);
   }
 
   function setTime(seg, sec = 0) {
     anchor = seg;
     timing.hidden = !seg;
-    if (!seg) return;
+    if (!seg) return keepDraft();
     const lastSecond = Math.max(0, Math.ceil(seg.durationSec) - 1);
     range.max = String(lastSecond);
     range.value = String(clamp(Math.floor(sec), 0, lastSecond));
@@ -66,13 +80,14 @@ export function sessionComments(session, { onPlay, onMarks }) {
       "aria-label": `Play from ${time}`, onclick: () => onPlay(seg, comment.sec) }, `▶ ${time}`) : el("span", {}, time));
     const posted = new Date(comment.created_at);
     const date = Number.isNaN(posted.getTime()) ? null : el("time", { datetime: comment.created_at, class: "comment-date" }, postedDate.format(posted));
-    const row = el("li", { tabindex: "-1" }, el("div", { class: "comment-author" }, el("b", {}, comment.user), date, listen, remove),
+    // names in <bdi>: one written right to left can't turn the line around it
+    const row = el("li", { tabindex: "-1" }, el("div", { class: "comment-author" }, el("b", {}, el("bdi", {}, comment.user)), date, listen, remove),
       el("p", {}, comment.text));
     if (timed) marks.set(comment.id, {
       moment: seg.start + comment.sec * 1000,
       label: `Comment by ${comment.user} at ${time}`,
       preview: el("div", { class: "comment-preview" },
-        el("div", { class: "comment-preview-meta" }, el("b", {}, comment.user), el("span", {}, time)),
+        el("div", { class: "comment-preview-meta" }, el("b", {}, el("bdi", {}, comment.user)), el("span", {}, time)),
         el("p", {}, comment.text)),
       open() {
         root.open = true;
@@ -83,7 +98,8 @@ export function sessionComments(session, { onPlay, onMarks }) {
   }
 
   function commentForm(user) {
-    const input = el("textarea", { name: "comment", rows: "3", maxlength: "2000", required: true });
+    const input = el("textarea", { name: "comment", rows: "3", maxlength: "2000", required: true, oninput: () => keepDraft(input.value) });
+    input.value = drafts.get(session.id)?.text || "";
     const send = el("button", { class: "btn btn-primary", type: "submit" }, "Post comment");
     const check = createBotCheck("comment");
     return el("form", { class: "account-form", onsubmit: async (event) => {
@@ -100,6 +116,7 @@ export function sessionComments(session, { onPlay, onMarks }) {
         onMarks([...marks.values()]);
         empty.hidden = true;
         input.value = "";
+        drafts.delete(session.id);
         setTime(null);
       } catch (error) {
         status.textContent = error.message;
@@ -128,6 +145,13 @@ export function sessionComments(session, { onPlay, onMarks }) {
   root.addEventListener("toggle", () => {
     if (root.open) load();
   });
+  // a comment left half written here: open on it, at its moment in the recording
+  const draft = drafts.get(session.id);
+  if (draft) {
+    const seg = draft.segmentId && segments.get(draft.segmentId);
+    if (seg) setTime(seg, draft.sec || 0);
+    root.open = true;
+  }
   load();
   return {
     el: root,

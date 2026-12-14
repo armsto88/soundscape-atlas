@@ -705,25 +705,43 @@ export function render(main, model, params, ctx) {
   };
   document.addEventListener("keydown", onKey);
 
-  // a species in the address: show it, and the map around where it was heard
+  // A species in the address: show it, and the map around where it was heard.
+  // That wins over the view kept from before (a species just chosen elsewhere),
+  // but not when the page is only drawn again in place.
+  const focusId = params && params.focus;
   if (picked) {
     renderLens();
     applyLens();
-    if (!saved && !(params && params.focus)) {
+    if (!focusId && !ctx.redrawing) {
       const around = lensSites(picked);
       if (around.length) fly(boundsOf(around), 0);
     }
   }
 
-  const focus = params && params.focus ? model.sites.get(params.focus) : ctx.state.atlasSelected && model.sites.get(ctx.state.atlasSelected);
+  // The place card: the place asked for (?focus=, "← Atlas" on a place page),
+  // else the one open before, unless a species is shown that wasn't heard there.
+  const remembered = ctx.state.atlasSelected ? model.sites.get(ctx.state.atlasSelected) : null;
+  const keep = remembered && (!picked || lensSites(picked).includes(remembered)) ? remembered : null;
+  if (!keep) ctx.state.atlasSelected = null;
+  const focus = focusId ? model.sites.get(focusId) : keep;
   if (focus) {
-    if (params && params.focus && !saved) map.jumpTo({ center: [focus.longitude, focus.latitude], zoom: 10 });
     reveal(focus);
     openCard(focus);
-    if (phone && params && params.focus && !saved) map.easeTo({ center: [focus.longitude, focus.latitude], offset: [0, -covered() / 2], duration: 0 });
+    // the place asked for in sight: the kept view if it shows it, else centred on it
+    const p = map.project([focus.longitude, focus.latitude]);
+    const inSight = p.x > 40 && p.x < mapEl.clientWidth - 40 && p.y > 40 && p.y < mapEl.clientHeight - covered() - 20;
+    if (focusId && !ctx.redrawing && (!saved || !inSight)) {
+      map.jumpTo({ center: [focus.longitude, focus.latitude], zoom: Math.max(10, saved ? saved.zoom : 0) });
+      if (phone) map.easeTo({ center: [focus.longitude, focus.latitude], offset: [0, -covered() / 2], duration: 0 });
+    }
   }
 
   return {
+    // new colours: the map and its layers take theirs when drawn, so draw the
+    // atlas again (its view, card and list or map are kept in ctx.state)
+    retheme() {
+      ctx.redraw();
+    },
     destroy() {
       ctx.player.removeEventListener("state", onPlayer);
       document.removeEventListener("keydown", onKey);

@@ -39,7 +39,11 @@ export function onThemeChange(fn) {
 // Auto · Light · Dark, as one segmented control
 export function themeControl() {
   const group = el("div", { class: "seg-group theme-choice", role: "group", "aria-label": "Appearance" });
+  let shown = false;
   const paint = () => {
+    // a control on a page that has gone (the Library, left): stop listening
+    if (group.isConnected) shown = true;
+    else if (shown) return window.removeEventListener("themechange", paint);
     for (const b of group.children) {
       const on = b.dataset.choice === currentTheme();
       b.classList.toggle("active", on);

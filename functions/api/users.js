@@ -22,8 +22,8 @@ import {
   safeEqual,
 } from "../_lib/auth.js";
 import { checkTurnstile } from "../_lib/turnstile.js";
+import { cleanNewName, sameName } from "../_lib/names.js";
 
-const NAME_PATTERN = /^[^\u0000-\u001f\u007f]{1,40}$/;
 const MAX_EXISTING_NAME = 100;
 const MIN_NEW_PASSWORD = 8;
 const MAX_PASSWORD = 200;
@@ -34,12 +34,20 @@ export const onRequestPost = handle(async ({ request, env }) => {
     return jsonResponse({ error: "Invalid JSON body" }, 400);
   }
 
-  const name = typeof body.name === "string" ? body.name.trim() : "";
-  const password = typeof body.password === "string" ? body.password : "";
   const mode = body.mode === "register" ? "register" : "signin";
+  const typed = typeof body.name === "string" ? body.name.trim() : "";
+  const password = typeof body.password === "string" ? body.password : "";
 
-  // New names are 1-40 characters; existing accounts (up to 100) can still sign in.
-  if (mode === "register" ? !NAME_PATTERN.test(name) : !name || name.length > MAX_EXISTING_NAME) {
+  // New names follow the rules in _lib/names.js (nothing invisible, one
+  // alphabet, 1-40 characters); existing accounts (up to 100) still sign in as named.
+  let name = typed;
+  if (mode === "register") {
+    const checked = cleanNewName(typed);
+    if (checked.error) {
+      return jsonResponse({ error: checked.error }, 400);
+    }
+    name = checked.name;
+  } else if (!name || name.length > MAX_EXISTING_NAME) {
     return jsonResponse({ error: "Usernames are 1 to 40 characters." }, 400);
   }
   if (!password || password.length > MAX_PASSWORD) {
@@ -58,7 +66,11 @@ export const onRequestPost = handle(async ({ request, env }) => {
     const taken = await env.DB.prepare("SELECT name FROM users WHERE name = ? COLLATE NOCASE")
       .bind(name)
       .first();
-    if (taken) {
+    // NOCASE folds only A-Z: names that differ only in other capitals ("Émile", "émile") are caught here
+    const { results: sameLength } = await env.DB.prepare("SELECT name FROM users WHERE length(name) = ?")
+      .bind([...name].length)
+      .all();
+    if (taken || sameLength.some((row) => sameName(row.name, name))) {
       return jsonResponse({ error: "That username is taken." }, 409);
     }
     const salt = generateSalt();

@@ -199,6 +199,7 @@ class Player extends EventTarget {
     this.segment = null;
     this.error = "";
     this.pendingSeek = null;
+    this.retrying = false; // retry() is loading the hour again
     this.wanted = false; // the listener pressed play (survives hour changes)
     this.suggestion = null; // what Play starts while nothing is loaded (suggest())
     this.dom = null;
@@ -280,7 +281,13 @@ class Player extends EventTarget {
       }
       const next = this.next();
       if (next) this.load(next, { autoplay: true, fadeIn: false }); // one hour runs on into the next
-      else this.listening.finish();
+      else {
+        // the end of the night: nothing plays now, so moving to another hour
+        // (the hour view's arrows, a swipe) must not start the sound again
+        this.wanted = false;
+        this.listening.finish();
+        this.emitState();
+      }
     });
     a.addEventListener("playing", () => {
       if (a !== this.audio || a.paused) return;
@@ -324,7 +331,7 @@ class Player extends EventTarget {
   }
 
   get isPlaying() {
-    return Boolean(this.segment) && !this.audio.paused && !this.audio.ended;
+    return Boolean(this.segment) && !this.audio.paused && !this.audio.ended && !this.audio.error;
   }
   get currentTime() {
     return this.audio.currentTime || 0;
@@ -387,6 +394,7 @@ class Player extends EventTarget {
     }
     this.listening.interrupt();
     if (!autoplay || !segment.public_url || this.segment?.session !== segment.session) this.listening.finish();
+    if (!autoplay) this.wanted = false; // cued, not playing (a shared moment): whatever played has stopped
     this.segment = segment;
     this.error = "";
     this.pendingSeek = at !== null && at > 0 ? at : null;
@@ -417,6 +425,8 @@ class Player extends EventTarget {
 
   play({ fadeIn = true } = {}) {
     if (!this.segment || !this.segment.public_url) return;
+    // the hour failed to load: playing that element only fails again, silently
+    if (this.audio.error && !this.retrying) return this.retry();
     this.wanted = true;
     this.error = "";
     if (fadeIn) this.holdFadeIn();
@@ -428,7 +438,11 @@ class Player extends EventTarget {
       if (audio === this.audio && segment === this.segment && audio.paused) this.listening.finish();
       if (err && err.name === "AbortError") {
         // interrupted by a pause or another hour before it started: not a failure
-      } else if (err && err.name === "NotAllowedError") {
+        this.emitState();
+        return;
+      }
+      if (audio === this.audio && segment === this.segment) this.wanted = false; // nothing plays: don't start it later by surprise
+      if (err && err.name === "NotAllowedError") {
         this.error = "Press play to start listening.";
       } else if (!this.audio.error) {
         this.error = "Playback could not start.";
@@ -465,11 +479,18 @@ class Player extends EventTarget {
     this.lastHeard = null; // heard later in the hour, perhaps: not "last heard" from here
     this.emitState();
   }
+  // load the hour again, from where it stopped
   retry() {
     if (!this.segment) return;
     const seg = this.segment;
+    const at = this.pendingSeek ?? (this.audio.currentTime || null);
     this.segment = null;
-    this.load(seg, { autoplay: true });
+    this.retrying = true; // load() plays at once: once, not round again via play()
+    try {
+      this.load(seg, { autoplay: true, at });
+    } finally {
+      this.retrying = false;
+    }
   }
 
   // ---- the level line ---------------------------------------------------------

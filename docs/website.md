@@ -44,7 +44,11 @@ the R2 bucket.
   strip of the session with night shaded and a mark wherever the species
   called, a link that opens the place at the hour of its clearest call, and
   ▶ to hear that call from the map. On the map the other places dim and each
-  place is ringed by the share of its hours with the species. A place is
+  place is ringed by the share of its hours with the species. Arriving with
+  `?species=` frames the places it was heard at, whatever the map showed
+  before, and a place card open before stays open only if the species was
+  heard there; `?focus=<place>` keeps the earlier view when the place is in
+  sight, and otherwise centres on it. A place is
   listed only after **3 calls** there, or one checked by ear (`MIN_CALLS` in
   `js/data.js`), so a stray BirdNET detection does not put a bird on the map.
   A species on a **sensitive-species list** is left out of the published data
@@ -77,7 +81,14 @@ the R2 bucket.
   highlighted window or use the arrows to move through the session; during
   playback the window follows. `&t=<seconds>` after `?at=` also cues the
   player at that second of the hour, paused (browsers only start sound on a
-  press): the direct links in social posts use it.
+  press): the direct links in social posts use it. Back (or Forward) to a
+  place page whose `?at=` is an hour of the session playing stays with the
+  playing hour: the player has run on since that address was written. The
+  router marks each history entry it draws (`history.state.seen`) to tell a
+  revisit (`ctx.revisit`) from a link, and a link still goes to its hour.
+  An hour with no detections says "BirdNET named no species in this hour"
+  when other hours of its session have some (BirdNET runs over whole
+  sessions), else that species have not been identified yet.
   After the hour, **session notes** (`js/notes.js`): first bird of the
   morning, dawn and evening chorus at their fullest, voices in the night, the
   quietest stretch, most heard birds and the frogs, each moment playable;
@@ -123,7 +134,10 @@ on. Signed in, Sign in becomes the listener's name, opening Administration
 (admins) and Sign out (`mountAccountMenu()` in `js/library.js`).
 
 **Phones** (up to 860 px wide, designed for the 375 px iPhone SE; `isPhone()`
-in `js/util.js` matches the CSS, and the page is drawn again when it changes):
+in `js/util.js` matches the CSS). The pages built differently on phones (the
+atlas, place pages, Species) are drawn again in place when the width crosses
+it, keeping the scroll; a half-written session comment survives (drafts per
+session in `js/comments.js`, for the visit):
 
 - A **tab bar** at the bottom (Atlas, Species, Library) replaces the top bar;
   the player bar sits on top of it, and appears only once something has played.
@@ -225,7 +239,15 @@ Creating an account, signing in and posting a comment pass a Cloudflare
 Turnstile check (`functions/_lib/turnstile.js`, `js/botcheck.js`). The widget
 is invisible unless Cloudflare wants a click, and its script loads from
 challenges.cloudflare.com only when one of those forms is on screen. A token
-is good for one try; the forms fetch a new one after each.
+is good for one try; the forms fetch a new one after each. If the setting
+(`/api/auth/check`) or Cloudflare's script couldn't be loaded, the next
+submit tries again instead of sending a form the server would refuse.
+
+New usernames (`functions/_lib/names.js`) are folded to plain letters (NFKC,
+so "Ｔｏｍ" is "Tom"), may not contain invisible, direction-changing or odd
+space characters, need a letter or number, and may not mix alphabets ("Tоm"
+with a Cyrillic о); "taken" ignores capitals in any alphabet. Existing
+accounts sign in as before. Names are shown in `<bdi>`.
 
 It is off until both settings exist on the Pages project, so a half-done setup
 never locks anyone out:
@@ -314,7 +336,8 @@ tally, a species with a call checked by ear counts too.
   time (`COVERAGE`): species × five-minute spans, from each hour's bins, so a
   frog calling all night counts for its time, not its thousands of calls.
   Until then it is one closed line, "waiting for checks · N of M species
-  checked", which opens to a plain explanation and the three species whose
+  ready to count" ("checked" clashed with the ✓, which means only some calls
+  were checked by ear), which opens to a plain explanation and the three species whose
   checks would help most (each with a Check link). Links into the check page
   carry `from` (the recording, Species or About), so the check page offers the
   way back at the top and when a round ends.
@@ -574,8 +597,10 @@ applied by a line in `index.html` before anything is drawn, as
 `data-theme` on `<html>`). A few tokens exist for it: **plate** (plates keep a
 paper disc in both themes, being ink on paper), **shadow** (shadows stay dark),
 and the spectrogram is inverted and screened instead of multiplied. The map
-takes its colours from the tokens when drawn, so the page is drawn again when
-the theme changes; its hillshade keeps dark shadows at night (`isDark` in
+takes its colours from the tokens when drawn, so a change of theme draws the
+maps again and nothing else (`retheme()`: a place page remakes its inset map,
+the atlas draws itself again from `ctx.state`; CSS repaints the rest); its
+hillshade keeps dark shadows at night (`isDark` in
 `js/map.js`). Declaring both schemes also keeps Safari 27.3's "Adaptive Dark
 Mode" from darkening the site on its own.
 

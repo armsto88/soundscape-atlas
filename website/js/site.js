@@ -334,18 +334,23 @@ export function render(main, model, params, ctx) {
 
   // ---- the inset map -------------------------------------------------------------
   const approx = site.public_location_precision !== "exact";
-  const inset = createMap(insetEl, { interactive: false, center: [site.longitude, site.latitude], zoom: approx ? 8 : 10 });
-  inset.on("load", () => {
-    const t = tokens();
-    if (approx) {
-      inset.addSource("spot", { type: "geojson", data: circle(site.longitude, site.latitude, site.public_location_precision === "coarse" ? 6000 : 700) });
-      inset.addLayer({ id: "spot-fill", type: "fill", source: "spot", paint: { "fill-color": t.ochre, "fill-opacity": 0.12 } });
-      inset.addLayer({ id: "spot-edge", type: "line", source: "spot", paint: { "line-color": t.ochre, "line-width": 1.5, "line-dasharray": [3, 3] } });
-    } else {
-      inset.addSource("spot", { type: "geojson", data: { type: "Point", coordinates: [site.longitude, site.latitude] } });
-      inset.addLayer({ id: "spot", type: "circle", source: "spot", paint: { "circle-radius": 7, "circle-color": t.ochre, "circle-stroke-color": t.ink, "circle-stroke-width": 1.5 } });
-    }
-  });
+  // drawn in the current colours: made again when they change (retheme)
+  const makeInset = () => {
+    const map = createMap(insetEl, { interactive: false, center: [site.longitude, site.latitude], zoom: approx ? 8 : 10 });
+    map.on("load", () => {
+      const t = tokens();
+      if (approx) {
+        map.addSource("spot", { type: "geojson", data: circle(site.longitude, site.latitude, site.public_location_precision === "coarse" ? 6000 : 700) });
+        map.addLayer({ id: "spot-fill", type: "fill", source: "spot", paint: { "fill-color": t.ochre, "fill-opacity": 0.12 } });
+        map.addLayer({ id: "spot-edge", type: "line", source: "spot", paint: { "line-color": t.ochre, "line-width": 1.5, "line-dasharray": [3, 3] } });
+      } else {
+        map.addSource("spot", { type: "geojson", data: { type: "Point", coordinates: [site.longitude, site.latitude] } });
+        map.addLayer({ id: "spot", type: "circle", source: "spot", paint: { "circle-radius": 7, "circle-color": t.ochre, "circle-stroke-color": t.ink, "circle-stroke-width": 1.5 } });
+      }
+    });
+    return map;
+  };
+  let inset = makeInset();
 
   // ---- follow the player -----------------------------------------------------------
   // while this place is playing, its spot on the inset map breathes
@@ -379,7 +384,12 @@ export function render(main, model, params, ctx) {
 
   // open on the hour in the address, or on the hour already playing here
   const playingHere = player.segment && player.segment.site === site && (player.isPlaying || player.wanted);
-  const start = (params.at && model.segmentsById.get(params.at)) || (playingHere ? player.segment : null);
+  const linked = (params.at && model.segmentsById.get(params.at)) || null;
+  // Back (or Forward) to an hour of the session that is playing: the player has
+  // run on since this address was written, so stay with it instead of starting
+  // that hour again. A link, or a moment (&t=), still goes where it says.
+  const follow = ctx.revisit && playingHere && linked && linked.session === player.segment.session && !params.t;
+  const start = (follow ? player.segment : linked) || (playingHere ? player.segment : null);
   if (start && start.site === site) {
     select(start, { reveal: false });
     // a shared moment (&t=<seconds into the hour>, as social posts link): the
@@ -389,7 +399,8 @@ export function render(main, model, params, ctx) {
       player.load(start, { at: t });
     }
     // after the inset map and fonts have settled, so the jump lands where it should
-    initialReveal = setTimeout(() => blocks.get(start.session).article.scrollIntoView({ block: "start" }), 150);
+    // (not when the page is only drawn again in place: the listener stays where they were)
+    if (!ctx.redrawing) initialReveal = setTimeout(() => blocks.get(start.session).article.scrollIntoView({ block: "start" }), 150);
   }
   if (!active) ctx.suggest(placeSuggestion(site)); // the idle bar's Play: this place's best moment
   if (tabs) {
@@ -400,6 +411,14 @@ export function render(main, model, params, ctx) {
   onState();
 
   return {
+    // new colours: only the inset map has its own; the rest is CSS
+    retheme() {
+      pulse.remove();
+      inset.remove();
+      inset = makeInset();
+      pulsing = false;
+      onState(); // the breathing spot, on the new map
+    },
     destroy() {
       clearTimeout(initialReveal);
       player.removeEventListener("state", onState);

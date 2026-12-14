@@ -17,14 +17,19 @@ const WAIT_MS = 20000;
 let keyRequest;
 let scriptRequest;
 
+// the site key (the check is on), null (it is off), or undefined: the site
+// couldn't be asked just now (offline, a server error), so ask again next time
 function siteKey() {
   if (!keyRequest) {
     keyRequest = fetch("/api/auth/check", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : { site_key: null }))
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
       .then((c) => c.site_key || null)
       .catch(() => {
-        keyRequest = undefined; // ask again next time
-        return null;
+        keyRequest = undefined;
+        return undefined;
       });
   }
   return keyRequest;
@@ -62,14 +67,18 @@ export function createBotCheck(action) {
     waiting = [];
   };
 
-  const ready = siteKey().then(async (key) => {
+  // true: the widget is on the form; false: no check; "again": it couldn't be
+  // set up (the key or Cloudflare's script didn't load), so token() tries again
+  const setup = async () => {
+    const key = await siteKey();
+    if (key === undefined) return "again";
     if (!key) return false;
     note.hidden = false;
     try {
       turnstile = await loadScript();
     } catch (error) {
       failure = error;
-      return true;
+      return "again";
     }
     widget = turnstile.render(box, {
       sitekey: key,
@@ -94,13 +103,23 @@ export function createBotCheck(action) {
       },
     });
     return true;
-  });
+  };
+  let ready = setup();
 
   return {
     el: root,
     // the token to send, waiting for the widget if it is still working; undefined when the check is off
     async token() {
-      if (!(await ready)) return undefined;
+      let state = await ready;
+      if (state === "again") {
+        failure = null;
+        ready = setup();
+        state = await ready;
+      }
+      if (state === "again") {
+        throw failure || new Error("The check that you're not a robot could not start. Check your connection and try again.");
+      }
+      if (!state) return undefined;
       if (failure) throw failure;
       if (!current) {
         await new Promise((resolve) => {

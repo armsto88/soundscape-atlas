@@ -15,6 +15,10 @@ export async function requestApi(path, { method = "GET", body } = {}) {
   });
   const data = await response.json().catch(() => null);
   if (response.ok && data !== null) return data;
+  // Not signed in (any more): the session ended on the server, or in another
+  // tab. Forget the cached account everywhere, or pages keep acting signed in
+  // and asking again (the check page did, hundreds of times a second).
+  if (response.status === 401) resetAccount(null);
   throw Object.assign(new Error(data?.error || "The account service is unavailable."), { status: response.status });
 }
 

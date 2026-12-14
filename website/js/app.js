@@ -30,9 +30,16 @@ const ctx = {
   navigate(hash) {
     if (location.hash !== hash) location.hash = hash;
   },
-  // change the address without re-rendering (e.g. moving through hours)
+  // change the address without re-rendering (e.g. moving through hours),
+  // keeping the entry's mark (see render)
   replace(hash) {
-    if (location.hash !== hash) history.replaceState(null, "", hash);
+    if (location.hash !== hash) history.replaceState(history.state, "", hash);
+  },
+  revisit: false,   // this page was reached with Back or Forward, not a link (see render)
+  redrawing: false, // this page is being drawn again in place: keep the scroll, don't jump
+  // draw the page again in place (the atlas does on a change of colours)
+  redraw() {
+    render({ redraw: true });
   },
 };
 
@@ -45,7 +52,7 @@ function parseRoute() {
   return { name: name || "atlas", params };
 }
 
-function render() {
+function render({ redraw = false } = {}) {
   const main = document.getElementById("main");
   const route = parseRoute();
   if (route.name === "hour" && state.model) {
@@ -55,6 +62,7 @@ function render() {
   }
   if (state.current && state.current.destroy) state.current.destroy();
   state.current = null;
+  const keepY = window.scrollY; // emptying the page scrolls it to the top: a redraw goes back
   main.innerHTML = "";
   document.body.dataset.screen = route.name;
   for (const link of document.querySelectorAll(".topbar nav a")) {
@@ -70,6 +78,14 @@ function render() {
   }
   if (!state.model) return;
   ctx.suggest(null); // each screen starts from the featured place, and may offer its own
+  // Back or Forward, or a link? Every history entry drawn here gets a mark, so
+  // an entry that already has one is being visited again.
+  ctx.revisit = Boolean(history.state && history.state.seen);
+  if (!ctx.revisit) history.replaceState({ ...(history.state || {}), seen: true }, "");
+  ctx.redrawing = redraw;
+  const toTop = () => {
+    if (!redraw) window.scrollTo(0, 0);
+  };
 
   let title = "Soundscape Atlas";
   let path = "/";
@@ -78,35 +94,37 @@ function render() {
     const s = state.model.sites.get(route.params.id);
     if (s) title = `${s.site_name} · Soundscape Atlas`;
     path = s ? `/site/${encodeURIComponent(s.id)}` : "/not-found";
-    if (!route.params.at) window.scrollTo(0, 0);
+    if (!route.params.at) toTop();
   } else if (route.name === "about") {
     renderAbout(main);
     title = "About · Soundscape Atlas";
     path = "/about";
-    window.scrollTo(0, 0);
+    toTop();
   } else if (route.name === "species") {
     renderSpeciesIndex(main, state.model);
     title = "Species · Soundscape Atlas";
     path = "/species";
-    window.scrollTo(0, 0);
+    toTop();
   } else if (route.name === "check") {
     state.current = renderCheck(main, state.model, route.params);
     title = "Help check · Soundscape Atlas";
     path = "/check";
-    window.scrollTo(0, 0);
+    toTop();
   } else if (route.name === "library") {
     renderLibrary(main, state.model, route.params);
     title = "My library · Soundscape Atlas";
     path = "/library";
-    window.scrollTo(0, 0);
+    toTop();
   } else if (route.name === "admin") {
     renderAdmin(main, state.model);
     title = "Administration · Soundscape Atlas";
     path = null;
-    window.scrollTo(0, 0);
+    toTop();
   } else {
     state.current = atlas.render(main, state.model, route.params, ctx);
   }
+  ctx.redrawing = false;
+  if (redraw) window.scrollTo(0, keepY);
   document.title = title;
   if (path !== null) trackPage(path, title);
 }
@@ -143,8 +161,18 @@ async function boot() {
   mountNowPlaying(player);
   offerInstall(player); // phones: once, after a minute of listening or into a later visit
   window.addEventListener("hashchange", render);
-  onThemeChange(render); // maps and charts take their colours when drawn: draw the page again
-  window.matchMedia(PHONE_MEDIA).addEventListener("change", render); // place pages are built differently on phones
+  // New colours: CSS repaints the page; maps take theirs when drawn, so a
+  // screen with a map draws it again (retheme), leaving the rest as it is.
+  onThemeChange(() => {
+    if (state.current && state.current.retheme) state.current.retheme();
+  });
+  // Across the phone width: the pages built differently on phones are drawn
+  // again, in place (the others only restyle).
+  window.matchMedia(PHONE_MEDIA).addEventListener("change", () => {
+    const name = parseRoute().name;
+    const atlasScreen = !["site", "about", "species", "check", "library", "admin"].includes(name);
+    if (state.model && (atlasScreen || name === "site" || name === "species")) render({ redraw: true });
+  });
   try {
     state.model = await loadModel();
   } catch (err) {

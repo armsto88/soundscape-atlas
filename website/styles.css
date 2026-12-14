@@ -413,9 +413,15 @@ small { font-size: 0.8em; }
 .sc-comment-mark::after { content: ""; position: absolute; width: 3px; height: 3px; top: 16px; left: 10px; border-left: 1.5px solid currentColor; transform: skewY(-35deg); }
 .sc-comment-mark:focus-visible { z-index: 1; background: var(--paper); }
 @media (hover: hover) { .sc-comment-mark:hover { z-index: 1; background: var(--paper); } }
-.sc-suns { position: relative; height: 1.5rem; }
-.sc-sun { position: absolute; bottom: 13px; transform: translateX(-50%); font-size: 0.72rem; line-height: 1; color: var(--ink-3); white-space: nowrap; }
-.sc-sun::after { content: ""; position: absolute; left: 50%; top: 100%; height: 13px; border-left: 1px solid var(--rule); }
+.sc-suns { position: relative; height: 1.5rem; container-type: inline-size; }
+/* Centred on its moment (--x, 0..1, set by sessionchart.js), but slid back
+   inside the chart near either end (100cqw: the chart's width); the tick under
+   it moves the other way, so it still marks the moment. */
+.sc-sun {
+  --shift: min(max(-50%, calc(var(--x, 0.5) * -100cqw)), calc((1 - var(--x, 0.5)) * 100cqw - 100%));
+  position: absolute; bottom: 13px; transform: translateX(var(--shift)); font-size: 0.72rem; line-height: 1; color: var(--ink-3); white-space: nowrap;
+}
+.sc-sun::after { content: ""; position: absolute; left: calc(-1 * var(--shift)); top: 100%; height: 13px; border-left: 1px solid var(--rule); }
 .sc-plot {
   position: relative; height: 120px; cursor: crosshair; touch-action: pan-y;
   border-left: 3px solid var(--ink); border-right: 3px solid var(--ink); background: var(--paper-0);

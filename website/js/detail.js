@@ -55,6 +55,11 @@ function applyContrast() {
 }
 applyContrast();
 const byCalls = (a, b) => b.calls - a.calls || a.name.localeCompare(b.name);
+// an hour with no detections file: BirdNET heard nothing it could name there,
+// or (no detections anywhere in its session) it hasn't been through BirdNET yet
+const notIdentified = (seg) => (seg.session && seg.session.analysed
+  ? "BirdNET named no species in this hour."
+  : "Species have not been identified for this hour yet.");
 
 // focusName(): the species picked on the page, whose lane each hour opens on.
 export function createDetail(ctx, { onSelect, onCommentTime, focusName = () => null }) {
@@ -262,7 +267,7 @@ export function createDetail(ctx, { onSelect, onCommentTime, focusName = () => n
     lanesNote.hidden = true;
     if (!detections.length || !visible.length) {
       lanesNote.hidden = false;
-      lanesNote.textContent = !seg.detections_url ? "Species have not been identified for this hour yet."
+      lanesNote.textContent = !seg.detections_url ? notIdentified(seg)
         : !detections.length ? "No detections in this hour." : "Nothing passes the confident filter in this hour.";
       sub.textContent = subText(0);
       return;
@@ -458,7 +463,7 @@ export function createDetail(ctx, { onSelect, onCommentTime, focusName = () => n
       detections = [];
       renderLanes();
       lanesNote.hidden = false;
-      lanesNote.textContent = seg.detections_url ? "Loading detections…" : "Species have not been identified for this hour yet.";
+      lanesNote.textContent = seg.detections_url ? "Loading detections…" : notIdentified(seg);
       const current = seg;
       loadDetections(seg).then((list) => {
         if (seg !== current) return;
