@@ -631,6 +631,15 @@ zone) and `social.png`, the 1200 × 630 link-preview image,
 drawn by `scripts/make_social_image.py`. That script can add one hour's
 spectrogram strip (`--segment`), but only for a published hour.
 
+Some browsers make a Home Screen icon without reading the page's icon links, or
+from the biggest icon among them. A friend adding the site from Ecosia got a plain
+"S" (14 Dec 2026). So `index.html` also lists `icon-512.png` and `icon-192.png`
+as `rel="icon"`, ahead of the small ones so tabs keep the SVG. And the site root
+holds `favicon.ico` (16–48 px from `favicon.svg`, 64–256 px from `icon-512.png`,
+all PNG inside) plus `apple-touch-icon.png` and `apple-touch-icon-precomposed.png`,
+copies of the one in `assets/`. Without them those addresses fall through to
+`index.html`, with a 200. Change the icon in `assets/` and copy it to the root again.
+
 Spectrogram PNGs get a fixed tone curve in `make_spectrograms.py` and are laid
 over the chart paper with `mix-blend-mode: multiply`. Each hour is measured
 first: an hour whose background is quieter than `BACKGROUND_DB` (most of
