@@ -73,6 +73,8 @@ SOURCE_NAMES = {
     "keulemans": "J. G. Keulemans",
     "gronvold": "Henrik Grønvold",
     "pretre": "Jean-Gabriel Prêtre",
+    "swainson": "William Swainson, Zoological Illustrations",
+    "knip": "Pauline Knip, in Temminck's Les Pigeons",
 }
 
 
