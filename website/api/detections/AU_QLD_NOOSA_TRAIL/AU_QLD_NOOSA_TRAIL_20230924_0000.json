@@ -1,0 +1,17 @@
+{
+  "segment_id": "AU_QLD_NOOSA_TRAIL_20230924_0000",
+  "detections": [
+    {"detection_id":"AU_QLD_NOOSA_TRAIL_20230924_0000_18600_b2045d","common_name":"Australian Boobook","scientific_name":"Ninox boobook","group":"Aves","start_sec":1860.0,"end_sec":1863.0,"confidence":"0.8985","n":1,"model":"BirdNET+ V3.0.1","review_status":"unreviewed"},
+    {"detection_id":"AU_QLD_NOOSA_TRAIL_20230924_0000_18690_b2045d","common_name":"Australian Boobook","scientific_name":"Ninox boobook","group":"Aves","start_sec":1869.0,"end_sec":1881.0,"confidence":"0.9085","n":3,"model":"BirdNET+ V3.0.1","review_status":"unreviewed"},
+    {"detection_id":"AU_QLD_NOOSA_TRAIL_20230924_0000_19830_b2045d","common_name":"Australian Boobook","scientific_name":"Ninox boobook","group":"Aves","start_sec":1983.0,"end_sec":1986.0,"confidence":"0.7859","n":1,"model":"BirdNET+ V3.0.1","review_status":"unreviewed"},
+    {"detection_id":"AU_QLD_NOOSA_TRAIL_20230924_0000_20340_b2045d","common_name":"Australian Boobook","scientific_name":"Ninox boobook","group":"Aves","start_sec":2034.0,"end_sec":2037.0,"confidence":"0.8656","n":1,"model":"BirdNET+ V3.0.1","review_status":"unreviewed"},
+    {"detection_id":"AU_QLD_NOOSA_TRAIL_20230924_0000_20430_b2045d","common_name":"Australian Boobook","scientific_name":"Ninox boobook","group":"Aves","start_sec":2043.0,"end_sec":2046.0,"confidence":"0.8442","n":1,"model":"BirdNET+ V3.0.1","review_status":"unreviewed"},
+    {"detection_id":"AU_QLD_NOOSA_TRAIL_20230924_0000_20550_b2045d","common_name":"Australian Boobook","scientific_name":"Ninox boobook","group":"Aves","start_sec":2055.0,"end_sec":2058.0,"confidence":"0.8045","n":1,"model":"BirdNET+ V3.0.1","review_status":"unreviewed"},
+    {"detection_id":"AU_QLD_NOOSA_TRAIL_20230924_0000_21600_b2045d","common_name":"Australian Boobook","scientific_name":"Ninox boobook","group":"Aves","start_sec":2160.0,"end_sec":2166.0,"confidence":"0.871","n":2,"model":"BirdNET+ V3.0.1","review_status":"unreviewed"},
+    {"detection_id":"AU_QLD_NOOSA_TRAIL_20230924_0000_24960_b2045d","common_name":"Australian Boobook","scientific_name":"Ninox boobook","group":"Aves","start_sec":2496.0,"end_sec":2499.0,"confidence":"0.7978","n":1,"model":"BirdNET+ V3.0.1","review_status":"unreviewed"},
+    {"detection_id":"AU_QLD_NOOSA_TRAIL_20230924_0000_26610_b2045d","common_name":"Australian Boobook","scientific_name":"Ninox boobook","group":"Aves","start_sec":2661.0,"end_sec":2664.0,"confidence":"0.8195","n":1,"model":"BirdNET+ V3.0.1","review_status":"unreviewed"},
+    {"detection_id":"AU_QLD_NOOSA_TRAIL_20230924_0000_26880_b2045d","common_name":"Australian Boobook","scientific_name":"Ninox boobook","group":"Aves","start_sec":2688.0,"end_sec":2697.0,"confidence":"0.8193","n":2,"model":"BirdNET+ V3.0.1","review_status":"unreviewed"},
+    {"detection_id":"AU_QLD_NOOSA_TRAIL_20230924_0000_33060_b2045d","common_name":"Australian Boobook","scientific_name":"Ninox boobook","group":"Aves","start_sec":3306.0,"end_sec":3309.0,"confidence":"0.8114","n":1,"model":"BirdNET+ V3.0.1","review_status":"unreviewed"},
+    {"detection_id":"AU_QLD_NOOSA_TRAIL_20230924_0000_33960_b2045d","common_name":"Australian Boobook","scientific_name":"Ninox boobook","group":"Aves","start_sec":3396.0,"end_sec":3399.0,"confidence":"0.7514","n":1,"model":"BirdNET+ V3.0.1","review_status":"unreviewed"}
+  ]
+}

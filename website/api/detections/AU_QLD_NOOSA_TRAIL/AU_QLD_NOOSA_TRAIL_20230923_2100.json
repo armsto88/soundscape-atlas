@@ -1,0 +1,7 @@
+{
+  "segment_id": "AU_QLD_NOOSA_TRAIL_20230923_2100",
+  "detections": [
+    {"detection_id":"AU_QLD_NOOSA_TRAIL_20230923_2100_26970_9f21e6","common_name":"Australian Owlet-nightjar","scientific_name":"Aegotheles cristatus","group":"Aves","start_sec":2697.0,"end_sec":2724.0,"confidence":"0.9856","n":8,"model":"BirdNET+ V3.0.1","review_status":"unreviewed"},
+    {"detection_id":"AU_QLD_NOOSA_TRAIL_20230923_2100_34230_bbfe2b","common_name":"Grey-headed Flying-fox","scientific_name":"Pteropus poliocephalus","group":"Mammalia","start_sec":3423.0,"end_sec":3426.0,"confidence":"0.3579","n":1,"model":"BirdNET+ V3.0.1","review_status":"confirmed"}
+  ]
+}

@@ -1,0 +1,7 @@
+{
+  "segment_id": "AU_QLD_GREAT_SANDY_NP_20231207_1454",
+  "detections": [
+    {"detection_id":"AU_QLD_GREAT_SANDY_NP_20231207_1454_02790_55730b","common_name":"Rufous Whistler","scientific_name":"Pachycephala rufiventris","group":"Aves","start_sec":29.0,"end_sec":32.0,"confidence":"0.7574","n":1,"model":"BirdNET+ V3.0.1","review_status":"unreviewed"},
+    {"detection_id":"AU_QLD_GREAT_SANDY_NP_20231207_1454_03120_55730b","common_name":"Rufous Whistler","scientific_name":"Pachycephala rufiventris","group":"Aves","start_sec":62.0,"end_sec":65.0,"confidence":"0.8333","n":1,"model":"BirdNET+ V3.0.1","review_status":"unreviewed"}
+  ]
+}
