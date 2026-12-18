@@ -421,10 +421,12 @@ def loudness(path: Path, start: float, length: float) -> Tuple[float, float]:
     return value(integrated[-1]), value(peak[-1])
 
 
-def encode_audio(path: Path, start: float, length: float, gain: float, out: Path) -> None:
-    """The clip's sound: the gain, a limiter at the ceiling for the few peaks it lifts above it, and fades."""
+def encode_audio(path: Path, start: float, length: float, gain: float, out: Path,
+                 ceiling_db: float = MAX_TRUE_PEAK - 0.5) -> None:
+    """The clip's sound: the gain, a limiter at the ceiling for the few peaks it lifts above it, and fades.
+    The limiter works on sample peaks, so its ceiling sits a little under the true-peak ceiling."""
     fade_out = max(0.0, length - FADE_OUT_SEC)
-    ceiling = 10 ** ((MAX_TRUE_PEAK - 0.5) / 20)  # sample peaks, so a little under the true-peak ceiling
+    ceiling = 10 ** (ceiling_db / 20)
     run(["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-ss", f"{start:.3f}", "-t", f"{length:.3f}",
          "-i", str(path), "-af",
          f"volume={gain:.2f}dB,alimiter=limit={ceiling:.4f}:attack=2:release=80:level=disabled,"
@@ -890,7 +892,17 @@ def main() -> int:
         print(f"  sound: {integrated:.1f} LUFS, peak {peak:.1f} dBTP; {gain:+.1f} dB"
               f"{f' (peaks limited by up to {limited:.1f} dB)' if limited > 0.05 else ''}"
               f"{', short of ' + str(int(TARGET_LUFS)) + ' LUFS' if gain < TARGET_LUFS - integrated - 0.05 else ''}")
-        encode_audio(audio, clip_start, length, gain, work / "clip.m4a")
+        # AAC can ring above sharp peaks the limiter has squared off (close frog calls, drips), so
+        # the encoded sound is measured too: if it is over the ceiling, limit lower and encode again.
+        ceiling_db = MAX_TRUE_PEAK - 0.5
+        for _ in range(4):
+            encode_audio(audio, clip_start, length, gain, work / "clip.m4a", ceiling_db)
+            _, encoded_peak = loudness(work / "clip.m4a", 0, length)
+            if encoded_peak <= MAX_TRUE_PEAK + 0.05:
+                break
+            ceiling_db -= encoded_peak - MAX_TRUE_PEAK + 0.2
+        if ceiling_db < MAX_TRUE_PEAK - 0.5:
+            print(f"  limiter ceiling lowered to {ceiling_db:.1f} dB for the AAC encoding; peak now {encoded_peak:.1f} dBTP")
 
         frames = int(round(length * FPS))
         video = out_dir / f"{name}.mp4"
