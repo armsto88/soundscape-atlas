@@ -209,6 +209,12 @@ def main() -> int:
                 # (?versionId=...), which R2 answers with 501 Not Implemented:
                 # the upload succeeded but is reported as failed and retried.
                 "--s3-no-head",
+                # A file already in the bucket with the same content but another
+                # modification time (a copy, or read over sshfs, which rounds
+                # times to the second) is left alone. Without this rclone
+                # "updates" the time by copying the object onto itself, which
+                # drops the Cache-Control set below.
+                "--no-update-modtime",
                 "--transfers", str(max(1, args.transfers)),
                 "--stats-one-line", "--stats", "30s", "-v",
             ]
